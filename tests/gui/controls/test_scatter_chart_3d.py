@@ -93,7 +93,12 @@ def _centers(host: _RecordingHost, color: str) -> list[tuple[float, float]]:
 
 
 def test_points_plane_axis_titles_and_legend_are_painted() -> None:
-    """Each subset has its own marker, and the legend names the series, the plane and the drag hint."""
+    """Each subset has its own marker, the plane is drawn as a grid, and the legend names the series, the plane and the controls.
+
+    Case: a series, the plane or the interaction hint is missing, or the plane collapses to a line.
+    Affects: gui.controls.scatter_chart.ScatterChart.set_volume, gui.controls.scatter_chart.ScatterChart.paint
+    How: 2 training circles, 1 test square and a plane, painted on a 640 x 400 recording host.
+    """
     host = _paint(_chart())
 
     circles, squares = host.markers(TRAIN), host.markers(TEST)
@@ -108,7 +113,12 @@ def test_points_plane_axis_titles_and_legend_are_painted() -> None:
 
 
 def test_default_view_sends_each_input_a_different_way_and_the_output_up() -> None:
-    """The first input goes right, the second goes left and a larger output is higher on the screen."""
+    """In the default view the first input goes right, the second goes left and a larger output is higher.
+
+    Case: the projection swaps or flips axes, so the chart is read the wrong way.
+    Affects: gui.controls.scatter_chart.ScatterChart.paint
+    How: the origin and one unit point along each of the three axes.
+    """
     chart = ScatterChart()
     chart.set_volume([PointSeries3D("Training", ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)), TRAIN)])
 
@@ -124,7 +134,12 @@ def test_default_view_sends_each_input_a_different_way_and_the_output_up() -> No
 
 
 def test_dragging_rotates_the_view_and_stops_before_it_flips() -> None:
-    """Dragging sideways turns the chart; a long vertical drag keeps the output axis pointing up."""
+    """Dragging turns the view; the elevation stays between its limits and the drag ends on pointer up.
+
+    Case: a long vertical drag turns the chart upside down, or moves keep rotating after the button is released.
+    Affects: gui.controls.scatter_chart.ScatterChart.handle_input
+    How: a horizontal drag, two extreme vertical moves, a pointer up and a later move.
+    """
     chart = _chart()
     before = _paint(chart).lines
     chart.handle_input(Input(kind="pointer_down", x=10, y=20, button=1, pointer_id=3))
@@ -151,7 +166,12 @@ def _plane_width(host: _RecordingHost) -> float:
 
 
 def test_the_wheel_zooms_and_stops_at_the_limits() -> None:
-    """Scrolling up enlarges the plane; scrolling down shrinks it. Either direction stops at a limit."""
+    """Scrolling up enlarges the plane and scrolling down shrinks it, between 0.5 and 5 times.
+
+    Case: the zoom direction is inverted, or it grows or shrinks without limit.
+    Affects: gui.controls.scatter_chart.ScatterChart.handle_input, gui.controls.scatter_chart.ScatterChart.paint
+    How: one step in each direction, then 30 steps in each direction.
+    """
     chart = _chart()
     width = _plane_width(_paint(chart))
     assert chart.handle_input(Input(kind="wheel", delta=-1)) is True
@@ -169,7 +189,12 @@ def test_the_wheel_zooms_and_stops_at_the_limits() -> None:
 
 
 def test_shift_drag_pans_without_rotating_and_stops_at_the_chart_edge() -> None:
-    """Holding Shift moves the picture with the pointer and leaves the camera angle alone."""
+    """Shift-drag moves the picture with the pointer without rotating it, up to the edge of the chart.
+
+    Case: panning also rotates, moves in the wrong direction, or takes the picture out of sight.
+    Affects: gui.controls.scatter_chart.ScatterChart.handle_input, gui.controls.scatter_chart.ScatterChart.paint
+    How: a Shift-drag of (40, -15), then a move far beyond a 200 x 120 chart.
+    """
     chart = _chart()
     centers = _centers(_paint(chart), TRAIN)
     chart.handle_input(Input(kind="pointer_down", x=10, y=30, button=1, shift=True, pointer_id=4))
@@ -187,7 +212,12 @@ def test_shift_drag_pans_without_rotating_and_stops_at_the_chart_edge() -> None:
 
 
 def test_a_different_pointer_does_not_rotate_the_view() -> None:
-    """A move from another pointer leaves the drag that is already in progress alone."""
+    """A move from another pointer leaves the view as it is.
+
+    Case: a second touch or pointer hijacks the drag in progress.
+    Affects: gui.controls.scatter_chart.ScatterChart.handle_input
+    How: pointer 1 goes down and pointer 2 moves.
+    """
     chart = _chart()
     chart.handle_input(Input(kind="pointer_down", x=0, y=0, button=1, pointer_id=1))
     chart.handle_input(Input(kind="pointer_move", x=80, y=0, button=1, pointer_id=2))
@@ -196,7 +226,12 @@ def test_a_different_pointer_does_not_rotate_the_view() -> None:
 
 
 def test_new_data_returns_to_the_default_view() -> None:
-    """Replacing the series looks at them from the front again."""
+    """New data is shown from the default angle, zoom and position.
+
+    Case: a new model is shown rotated, zoomed or panned as the previous one was left.
+    Affects: gui.controls.scatter_chart.ScatterChart.set_volume
+    How: the view is rotated, zoomed and panned, then new points are set.
+    """
     chart = _chart()
     chart.handle_input(Input(kind="pointer_down", x=0, y=0, button=1, pointer_id=1))
     chart.handle_input(Input(kind="pointer_move", x=50, y=0, button=1, pointer_id=1))
@@ -212,7 +247,13 @@ def test_new_data_returns_to_the_default_view() -> None:
 
 
 def test_long_series_are_thinned_but_the_axes_cover_every_point() -> None:
-    """At most ``MAX_POINTS`` markers per series are painted, starting with the first point."""
+    """At most ``MAX_POINTS`` markers per series are drawn, but the axes cover every point.
+
+    Case: large datasets freeze the chart, or the axes are computed from the thinned points only.
+    Affects: gui.controls.scatter_chart.ScatterChart.set_volume, gui.controls.scatter_chart.ScatterChart.drawn_points,
+        gui.controls.scatter_chart.ScatterChart.paint
+    How: a series of three times ``MAX_POINTS`` plus one points.
+    """
     points = tuple((float(index), 0.0, float(index)) for index in range(3 * MAX_POINTS + 1))
     chart = ScatterChart()
     chart.set_volume([PointSeries3D("Training", points, TRAIN)])
@@ -224,7 +265,12 @@ def test_long_series_are_thinned_but_the_axes_cover_every_point() -> None:
 
 
 def test_a_single_point_gets_a_range_around_it() -> None:
-    """Equal values do not collapse an axis."""
+    """A single point is drawn with a range of values around it.
+
+    Case: equal minimum and maximum divide by zero or collapse the axis.
+    Affects: gui.controls.scatter_chart.ScatterChart.paint
+    How: one point at (5, 5, 5).
+    """
     chart = ScatterChart()
     chart.set_volume([PointSeries3D("Training", ((5, 5, 5),), TRAIN)])
 
@@ -235,7 +281,12 @@ def test_a_single_point_gets_a_range_around_it() -> None:
 
 
 def test_invalid_data_keeps_the_previous_series_and_the_view() -> None:
-    """Non-finite coordinates, a short plane and unknown colors are rejected without changing the chart."""
+    """Non-finite coordinates, a plane without four corners, unknown colors and markers are rejected without changing the chart.
+
+    Case: invalid data is stored or resets the view, and the next paint fails.
+    Affects: gui.controls.scatter_chart.ScatterChart.set_volume
+    How: a rotated and zoomed chart receives a NaN point, a three-corner plane, the color ``red`` and the marker ``triangle``.
+    """
     chart = _chart()
     chart.handle_input(Input(kind="pointer_down", x=0, y=0, button=1, pointer_id=1))
     chart.handle_input(Input(kind="pointer_move", x=30, y=0, button=1, pointer_id=1))
@@ -255,7 +306,12 @@ def test_invalid_data_keeps_the_previous_series_and_the_view() -> None:
 
 
 def test_empty_chart_shows_its_message() -> None:
-    """Without data the chart only writes ``empty_text``; ``clear`` returns to that state and the default view."""
+    """A cleared chart only writes its empty text and returns to the default view.
+
+    Case: the plane or the old view remain after ``clear``.
+    Affects: gui.controls.scatter_chart.ScatterChart.clear, gui.controls.scatter_chart.ScatterChart.paint
+    How: a rotated and zoomed chart is cleared and given an empty text.
+    """
     chart = _chart()
     chart.handle_input(Input(kind="pointer_down", x=0, y=0, button=1, pointer_id=1))
     chart.handle_input(Input(kind="pointer_move", x=40, y=0, button=1, pointer_id=1))

@@ -140,6 +140,7 @@ def _showing_loaded_model(window: ModelWindow) -> bool:
 
 
 async def _load_from_start(window: ModelWindow) -> None:
+    """Click "Load model" on the start dialog."""
     await window.click(window.start_screen.model_tile)
 
 
@@ -158,7 +159,13 @@ async def _open_dataset_step(window: ModelWindow) -> None:
 def test_loaded_model_opens_in_the_model_step_without_the_data_sections(
     window: ModelWindow, model_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """Formula, columns, metrics and description are shown for consultation, the status confirms the load, and there is no chart."""
+    """A loaded model opens in the model step with its formula, columns, metrics and description, and without table or chart.
+
+    Case: a field of the loaded model is not shown, the data panels stay visible, or the model is marked as unsaved.
+    Affects: gui.dataset_window.DatasetWindow.start_screen_on_load_model, gui.dataset_window.DatasetWindow.show_saved_model,
+        gui.steps.model_step
+    How: a saved two-input model with a description is chosen from the start dialog.
+    """
     errors, notices, confirm = dialogs
     chooser = _choose(monkeypatch, model_file)
 
@@ -186,7 +193,13 @@ def test_loaded_model_opens_in_the_model_step_without_the_data_sections(
 def test_steps_that_work_with_data_are_skipped_while_a_loaded_model_is_shown(
     window: ModelWindow, model_file: Path, dataset_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """Only the dataset, model and prediction steps can be entered; a new dataset brings back the guided order."""
+    """With a loaded model only the dataset, model and prediction steps can be entered; a new dataset brings back the guided order.
+
+    Case: the split or preprocessing steps open without data, or the guided order is not restored after loading a dataset.
+    Affects: gui.dataset_window.DatasetWindow.show_saved_model, gui.dataset_window.DatasetWindow.show_dataset,
+        gui.dataset_window.DatasetWindow.back_on_click, gui.dataset_window.DatasetWindow.advance_on_click
+    How: a loaded model; the user tries every step, goes back and forward, and then loads a CSV.
+    """
     _choose(monkeypatch, model_file, dataset_file)
 
     async def exercise() -> None:
@@ -221,7 +234,12 @@ def test_steps_that_work_with_data_are_skipped_while_a_loaded_model_is_shown(
 def test_loaded_model_makes_predictions(
     window: ModelWindow, model_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """The prediction step only needs the model, so it works without the dataset."""
+    """The prediction step works with a loaded model and no dataset.
+
+    Case: the prediction step needs the dataset or the created model's state, so it fails with a loaded model.
+    Affects: gui.dataset_window.DatasetWindow.show_saved_model, gui.steps.predict_step
+    How: a loaded model of energy = 2 area - 3 occupants + 50; area 10 and occupants 2,5 give 62.5.
+    """
     _choose(monkeypatch, model_file)
 
     async def exercise() -> None:
@@ -240,7 +258,12 @@ def test_loaded_model_makes_predictions(
 def test_model_saved_without_description_shows_an_empty_description(
     window: ModelWindow, folder: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """An empty description is valid, so the text area is empty and the model has no unsaved changes."""
+    """A model saved without description loads with an empty description and no unsaved changes.
+
+    Case: the empty description is shown as missing, or counts as an unsaved change.
+    Affects: gui.dataset_window.DatasetWindow.show_saved_model, gui.steps.model_step
+    How: a simple model saved with an empty description is loaded.
+    """
     _choose(monkeypatch, _save_model(folder / "simple.onnx", ["area"], ""))
 
     asyncio.run(_load_from_start(window))
@@ -260,7 +283,13 @@ def test_cancelled_or_failed_load_keeps_the_previous_state_and_allows_another_tr
     dialogs: tuple[Mock, Mock, AsyncMock],
     outcome: str,
 ) -> None:
-    """Closing the dialog changes nothing silently; a failure shows a clear error and the user can choose another file."""
+    """Cancelling changes nothing, a failure is reported naming the file, and the user can load another model.
+
+    Case: a failed load replaces the model shown with nothing, or the error does not say which file failed.
+    Affects: gui.dataset_window.DatasetWindow.start_screen_on_load_model, gui.dataset_window.DatasetWindow.model_step_on_load_model,
+        gui.dataset_window.DatasetWindow.show_saved_model
+    How: each of cancel, dialog error, missing file and damaged file, first from the start dialog and then over a loaded model.
+    """
     errors, notices, _ = dialogs
     damaged = folder / "dañado.onnx"
     damaged.write_bytes(model_file.read_bytes()[:100])
@@ -301,7 +330,12 @@ def test_cancelled_or_failed_load_keeps_the_previous_state_and_allows_another_tr
 def test_model_loads_in_a_worker_while_the_choices_are_disabled(
     window: ModelWindow, model_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """Reading the file never blocks the window, and no other file can be chosen until it finishes."""
+    """A model loads in a worker with a loading message, and no other file can be chosen meanwhile.
+
+    Case: the load blocks the UI, or a second load starts while the first is running.
+    Affects: gui.dataset_window.DatasetWindow.show_saved_model, gui.dataset_window.DatasetWindow._busy
+    How: the model loader is held by an event while another load is requested; then it is released.
+    """
     started, release = Event(), Event()
     load = dataset_window.import_model
 
@@ -338,7 +372,12 @@ def test_model_loads_in_a_worker_while_the_choices_are_disabled(
 def test_edited_description_is_saved_again_to_the_same_file_keeping_the_rest(
     window: ModelWindow, model_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """Only the description can change; saving proposes the loaded file and keeps the coefficients, columns and metrics."""
+    """Editing a loaded model's description marks it unsaved, and saving proposes the same file and only changes the description.
+
+    Case: the save dialog proposes a new name or folder, or re-saving changes the coefficients, columns or metrics.
+    Affects: gui.dataset_window.DatasetWindow.model_step_on_save_model, gui.steps.model_step
+    How: a loaded model with an edited description is saved over its own file; the metadata before and after are compared.
+    """
     errors, notices, _ = dialogs
     before = _metadata(model_file)
     chooser = _choose(monkeypatch, model_file, model_file)
@@ -380,7 +419,12 @@ def test_edited_description_is_saved_again_to_the_same_file_keeping_the_rest(
 def test_loading_a_dataset_shows_the_data_sections_again_after_confirming_unsaved_changes(
     window: ModelWindow, model_file: Path, dataset_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """A loaded model with an edited description is only discarded once the user confirms it."""
+    """A loaded model with an edited description is only discarded for a dataset after the user confirms.
+
+    Case: the edited description is lost without asking, or refusing still loads the dataset.
+    Affects: gui.dataset_window.DatasetWindow.dataset_step_on_browse, gui.dataset_window.DatasetWindow._may_discard_model
+    How: a loaded model with an edited description; the user refuses and then accepts loading a CSV.
+    """
     _, _, confirm = dialogs
     chooser = _choose(monkeypatch, model_file, dataset_file, dataset_file)
 
@@ -409,7 +453,12 @@ def test_loading_a_dataset_shows_the_data_sections_again_after_confirming_unsave
 def test_replacing_a_model_without_unsaved_changes_asks_nothing(
     window: ModelWindow, model_file: Path, dataset_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """A loaded model that was not edited, or was saved after editing it, is replaced directly."""
+    """A loaded model without unsaved changes is replaced without a confirmation.
+
+    Case: the confirmation is asked even after saving, interrupting the user for nothing.
+    Affects: gui.dataset_window.DatasetWindow._may_discard_model
+    How: a loaded model is edited, saved, and then replaced by a CSV.
+    """
     _, _, confirm = dialogs
     _choose(monkeypatch, model_file, model_file, dataset_file)
 
@@ -427,7 +476,13 @@ def test_replacing_a_model_without_unsaved_changes_asks_nothing(
 def test_loading_a_model_over_an_unsaved_created_model_asks_first(
     window: ModelWindow, model_file: Path, dataset_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """An unsaved created model and its dataset are only discarded after confirming."""
+    """An unsaved created model and its dataset are only discarded for a loaded model after the user confirms.
+
+    Case: the created model is lost without asking, or leftovers of its dataset remain after loading the model.
+    Affects: gui.dataset_window.DatasetWindow.model_step_on_load_model, gui.dataset_window.DatasetWindow._may_discard_model,
+        gui.dataset_window.DatasetWindow._discard_dataset
+    How: a model created from a CSV; the user refuses and then accepts loading a saved model.
+    """
     _, _, confirm = dialogs
     _choose(monkeypatch, dataset_file, model_file, model_file)
 

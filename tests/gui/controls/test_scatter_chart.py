@@ -76,7 +76,12 @@ def _fit_chart() -> ScatterChart:
 
 
 def test_points_line_axis_titles_and_legend_are_painted() -> None:
-    """Each subset has its own marker shape and color, and the legend and axis titles name everything drawn."""
+    """Each subset is drawn with its own marker and color, and the legend and axis titles name everything drawn.
+
+    Case: a series, its legend entry or an axis title is missing, or both subsets use the same marker.
+    Affects: gui.controls.scatter_chart.ScatterChart.paint
+    How: 3 training circles, 2 test squares and a regression line, painted on a 640 x 400 recording host.
+    """
     host = _paint(_fit_chart())
 
     circles, squares = host.markers(TRAIN), host.markers(TEST)
@@ -88,7 +93,12 @@ def test_points_line_axis_titles_and_legend_are_painted() -> None:
 
 
 def test_markers_and_line_share_the_same_axes() -> None:
-    """Larger values are further right and higher, and the line starts and ends on the points it passes through."""
+    """Larger values are drawn further right and higher, and the line ends on the points it passes through.
+
+    Case: the y axis is not inverted for the screen, or the line uses a different scale from the markers.
+    Affects: gui.controls.scatter_chart.ScatterChart.paint
+    How: the training points (0, 20), (5, 25) and (9, 29) with a line from the first to the last.
+    """
     host = _paint(_fit_chart())
 
     centers = [(rect.x + rect.width / 2, rect.y + rect.height / 2) for rect, _ in host.markers(TRAIN)[:3]]
@@ -109,7 +119,12 @@ def test_markers_and_line_share_the_same_axes() -> None:
     ids=["units", "decimals", "thousands"],
 )
 def test_tick_labels_are_round_numbers(points: tuple[tuple[float, float], ...], labels: set[str]) -> None:
-    """Ticks are steps of 1, 2 or 5 times a power of ten, with the decimals they need and thousands separators."""
+    """Tick labels are steps of 1, 2 or 5 times a power of ten, with the decimals they need and thousands separators.
+
+    Case: ticks fall on odd values, show needless decimals, or large values have no separators.
+    Affects: gui.controls.scatter_chart.ScatterChart.paint
+    How: ranges of units, of decimals and of hundreds of thousands.
+    """
     chart = ScatterChart()
     chart.set_data([PointSeries("Training", points, TRAIN)])
 
@@ -117,7 +132,13 @@ def test_tick_labels_are_round_numbers(points: tuple[tuple[float, float], ...], 
 
 
 def test_long_series_are_thinned_but_the_axes_cover_every_point() -> None:
-    """At most ``MAX_POINTS`` markers per series are painted, starting with the first point."""
+    """At most ``MAX_POINTS`` markers per series are drawn, starting with the first, but the axes cover every point.
+
+    Case: large datasets freeze the chart, or the axes are computed from the thinned points only.
+    Affects: gui.controls.scatter_chart.ScatterChart.set_data, gui.controls.scatter_chart.ScatterChart.drawn_points,
+        gui.controls.scatter_chart.ScatterChart.paint
+    How: a series of three times ``MAX_POINTS`` plus one points on y = x.
+    """
     points = tuple((float(index), float(index)) for index in range(3 * MAX_POINTS + 1))
     chart = ScatterChart()
     chart.set_data([PointSeries("Training", points, TRAIN)])
@@ -131,7 +152,12 @@ def test_long_series_are_thinned_but_the_axes_cover_every_point() -> None:
 
 
 def test_a_single_point_gets_a_range_around_it() -> None:
-    """Equal values do not collapse an axis."""
+    """A single point is drawn with a range of values around it on both axes.
+
+    Case: equal minimum and maximum divide by zero or collapse the axis.
+    Affects: gui.controls.scatter_chart.ScatterChart.paint
+    How: one point at (5, 5).
+    """
     chart = ScatterChart()
     chart.set_data([PointSeries("Training", ((5, 5),), TRAIN)])
 
@@ -142,7 +168,12 @@ def test_a_single_point_gets_a_range_around_it() -> None:
 
 
 def test_invalid_data_keeps_the_previous_series() -> None:
-    """Non-finite coordinates and unknown colors are rejected without changing the chart."""
+    """Non-finite coordinates and unknown colors are rejected without changing the chart.
+
+    Case: invalid data is stored and the next paint fails, or the old series are cleared.
+    Affects: gui.controls.scatter_chart.ScatterChart.set_data
+    How: a chart with data receives a point with NaN, and a line with the color ``red``.
+    """
     chart = _fit_chart()
     points, lines = chart.point_series, chart.line_series
 
@@ -155,7 +186,12 @@ def test_invalid_data_keeps_the_previous_series() -> None:
 
 
 def test_empty_chart_shows_its_message() -> None:
-    """Without data the chart only writes ``empty_text``; ``clear`` returns to that state."""
+    """A cleared chart only writes its empty text.
+
+    Case: axes or old series remain after ``clear``, or the empty text is not shown.
+    Affects: gui.controls.scatter_chart.ScatterChart.clear, gui.controls.scatter_chart.ScatterChart.paint
+    How: a chart with data is cleared and given an empty text.
+    """
     chart = _fit_chart()
     chart.clear()
     chart.empty_text = "Create the model to see its fit."

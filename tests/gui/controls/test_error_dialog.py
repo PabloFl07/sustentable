@@ -28,7 +28,12 @@ def show_subwindow(focus_button: Mock) -> Iterator[Mock]:
 def test_error_message_is_shown_modally_for_its_parent(
     owner_type: type[App] | type[Container], show_subwindow: Mock, focus_button: Mock
 ) -> None:
-    """The full message is displayed read-only using the attached parent as modal owner."""
+    """The full message is shown read-only and wrapped in a modal window over its parent, with focus on OK.
+
+    Case: the dialog is not modal, the message is cut or not wrapped, or OK gets focus before the dialog is shown.
+    Affects: gui.controls.error_dialog.ErrorDialog.show_error
+    How: a message with a line break and non-ASCII text shown from an ``App`` and from a ``Container``, with presentation simulated.
+    """
     owner = owner_type(width=960, height=640)
     dialog = ErrorDialog(parent=owner, title="Unable to open dataset")
     message = "No se puede leer cañón.csv.\nEl archivo contiene símbolos: ñ, á, € y 日本語."
@@ -53,7 +58,12 @@ def test_error_message_is_shown_modally_for_its_parent(
 
 
 def test_ok_closes_the_dialog_and_another_error_reuses_it(show_subwindow: Mock) -> None:
-    """Dismissing an error leaves the same control ready to display a new message."""
+    """OK closes the dialog, and the next error reuses it with the new message scrolled to the top.
+
+    Case: the second error shows the previous message, keeps its scroll position, or creates another dialog.
+    Affects: gui.controls.error_dialog.ErrorDialog.ok_on_click, gui.controls.error_dialog.ErrorDialog.show_error
+    How: an error is shown and scrolled, OK is clicked, and a second error is shown.
+    """
     owner = App()
     owner.error_dialog = ErrorDialog()
     dialog = owner.error_dialog
@@ -75,7 +85,12 @@ def test_ok_closes_the_dialog_and_another_error_reuses_it(show_subwindow: Mock) 
 
 
 def test_independent_dialogs_keep_their_own_messages_and_owners(show_subwindow: Mock) -> None:
-    """Different dialog instances never share message controls or modal ownership."""
+    """Two dialogs never share their message controls or their owner.
+
+    Case: controls are created at class level, so one dialog overwrites the message of the other.
+    Affects: gui.controls.error_dialog.ErrorDialog.show_error
+    How: two dialogs, each attached to its own ``App``, show different messages.
+    """
     first_owner, second_owner = App(), App()
     first = ErrorDialog(parent=first_owner)
     second = ErrorDialog(parent=second_owner)
@@ -94,7 +109,12 @@ def test_independent_dialogs_keep_their_own_messages_and_owners(show_subwindow: 
 
 
 def test_detached_dialog_requires_an_owner_before_showing(show_subwindow: Mock) -> None:
-    """An unattached dialog fails clearly before changing its message or requesting a modal."""
+    """A detached dialog raises ``LifecycleError`` before changing its message or showing anything.
+
+    Case: the message is changed before the owner check, or the dialog is shown without a parent.
+    Affects: gui.controls.error_dialog.ErrorDialog.show_error
+    How: ``show_error`` on a dialog without a parent.
+    """
     dialog = ErrorDialog()
     previous_message = dialog.message_text.text
 
