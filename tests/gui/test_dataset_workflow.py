@@ -21,6 +21,7 @@ from sustentable.gui.controls.confirm_dialog import ConfirmDialog
 from sustentable.gui.controls.error_dialog import ErrorDialog
 from sustentable.gui.dataset_window import CREATED_TITLE, MODEL_ERROR_TITLE, SAVE_ERROR_TITLE, SAVED_TITLE, DatasetWindow
 from sustentable.gui.steps import split_step
+from sustentable.gui.steps.model_step import NOT_SAVED
 from sustentable.gui.steps.preprocess_step import STRATEGY_LABELS
 
 
@@ -656,8 +657,8 @@ def test_simple_model_shows_its_formula_metrics_and_fit(window: WorkflowWindow, 
         assert window.notice_dialog.message_text.text == (
             "Model created successfully. Simple regression trained on 8 rows and tested on 2 rows."
         )
-        assert step.status.text == ""
-        assert window.feedback.text == "Ready to continue."
+        assert step.status.text == NOT_SAVED
+        assert window.feedback.text == NOT_SAVED
         assert step.completed and window.advance.enabled
 
         assert window.fit_panel.visible and not window.preview.visible
@@ -887,7 +888,7 @@ def test_cancelling_the_dialog_saves_nothing_and_shows_no_error(
         errors.assert_not_called()
         notices.assert_not_called()
         assert window.notice_dialog.message_text.text.startswith("Model created successfully")
-        assert window.model_step.status.text == ""
+        assert window.model_step.status.text == NOT_SAVED
 
     asyncio.run(exercise())
 
@@ -960,6 +961,7 @@ def test_saved_model_tracks_description_changes_and_proposes_the_same_file_again
         assert not step.has_unsaved_changes, "There is no model yet."
         await window.create_model()
         assert step.has_unsaved_changes and step.saved_path is None
+        assert step.status.text == NOT_SAVED and window.feedback.text == NOT_SAVED
         step.description.text = "Primera versión"
         await _save(window)
         assert not step.has_unsaved_changes and step.saved_path == model_file

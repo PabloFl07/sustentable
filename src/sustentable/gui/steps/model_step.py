@@ -10,6 +10,8 @@ from sustentable.core.model.regression import RegressionModel, format_metric
 STEP_HEIGHT = 198
 _READY = "Ready. The model is fitted with the training subset only and evaluated on both subsets."
 _NO_FORMULA = "Create the model to see its formula."
+# Status of a created model until it is saved, so the user knows that closing the application would lose it.
+NOT_SAVED = "The model has not been saved."
 _NO_VALUE = "—"
 _ACTIONS_WIDTH = 220
 _DESCRIPTION_WIDTH = 280
@@ -182,8 +184,8 @@ class ModelStep(Step):
         train, test = model.train_metrics, model.test_metrics
         kind = "Simple" if model.is_simple else "Multiple"
         if self._saved_path is None:
-            # The window shows this result in a message box, so nothing is left under the button.
-            self.status.text = ""
+            # The creation result is shown in a message box; the status only reports that the model is not saved yet.
+            self.status.text = NOT_SAVED
         else:
             # Next to the columns there is only room for the file name; the tooltip keeps the full path.
             place = self._saved_path.name if self._loaded else self._saved_path
