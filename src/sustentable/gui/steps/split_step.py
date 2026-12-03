@@ -4,7 +4,7 @@ import asyncio
 from typing import ClassVar
 
 from pandas import DataFrame
-from pysual import ChangeEvent, Container, Event, Label, NumericEditor, NumericInput, Slider, Step, UiEvent
+from pysual import ChangeEvent, Container, Control, Event, Label, NumericEditor, NumericInput, Slider, Step, UiEvent
 
 from sustentable.core.processing.data_split import count_test_rows, split_dataset
 
@@ -16,10 +16,28 @@ MAX_SEED = 2**32 - 1
 _NO_DATASET = "Confirm the columns before splitting."
 
 
+_INTEGER_ONLY = "Enter a whole number."
+
+
 class _SeedEditor(NumericEditor):
-    """Numeric editor popup without pysual's default keyboard hint."""
+    """Numeric editor popup that accepts only whole numbers and hides pysual's default keyboard hint."""
 
     hint: ClassVar[str] = ""
+
+    def read(self) -> float:
+        """Reject decimal input, since a seed must be an integer."""
+        text = self.entry.text.strip()
+        try:
+            int(text)
+        except ValueError:
+            raise ValueError(_INTEGER_ONLY) from None
+        return super().read()
+
+    def error_message(self, error: Exception, owner: Control) -> str:
+        """Explain that only whole numbers are valid, and fall back to pysual's range messages otherwise."""
+        if str(error) == _INTEGER_ONLY:
+            return _INTEGER_ONLY
+        return super().error_message(error, owner)
 
 
 class _SeedInput(NumericInput):
