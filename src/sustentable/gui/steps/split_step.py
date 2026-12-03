@@ -6,7 +6,7 @@ from typing import ClassVar
 from pandas import DataFrame
 from pysual import ChangeEvent, Container, Event, Label, NumericEditor, NumericInput, Slider, Step, UiEvent
 
-from sustentable.core.processing.data_split import count_test_rows, split_dataset
+from sustentable.core.processing.data_split import MIN_SPLIT_ROWS, count_test_rows, split_dataset
 
 DEFAULT_TEST_PERCENT = 20
 # Default seed, so the same dataset and percentage always produce the same subsets unless the user picks another.
@@ -59,8 +59,8 @@ class SplitStep(Step):
         if self._frame is None:
             return _NO_DATASET
         train, test = self.row_counts
-        if train + test < 2:
-            return "At least two rows are needed for training and test."
+        if train + test < MIN_SPLIT_ROWS:
+            return f"At least {MIN_SPLIT_ROWS} rows are needed to split the dataset; it has {train + test}."
         if not train or not test:
             return "Adjust the percentage so both training and test contain rows."
         return ""

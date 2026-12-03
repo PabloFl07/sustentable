@@ -1079,3 +1079,12 @@ def test_new_or_discarded_models_regenerate_the_fields_and_clear_the_result(wind
         assert step.fields["area"].text == "" and step.result.text == "—"
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(("rows", "problem"), [(4, "At least 5 rows are needed to split the dataset; it has 4."), (5, "")])
+def test_split_step_needs_at_least_five_rows(rows: int, problem: str) -> None:
+    """A dataset with fewer than five rows cannot be split, whatever the percentage."""
+    step = split_step.SplitStep()
+    step.reset(DataFrame({"area": range(rows), "energy": range(rows)}))
+
+    assert step.problem == problem
