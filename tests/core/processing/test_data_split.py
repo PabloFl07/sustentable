@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sustentable.core.processing.data_split import count_test_rows, split_dataset
+from sustentable.core.processing.data_split import MIN_SPLIT_ROWS, count_test_rows, split_dataset
 
 
 @pytest.fixture
@@ -79,6 +79,20 @@ def test_fraction_outside_the_open_interval_is_rejected(frame: pd.DataFrame, fra
         split_dataset(frame, fraction, seed=42)
 
 
+@pytest.mark.parametrize("rows", range(MIN_SPLIT_ROWS))
+def test_dataset_with_too_few_rows_is_rejected(rows: int) -> None:
+    """Fewer than five rows are not split, whatever the percentage."""
+    with pytest.raises(ValueError, match=f"At least {MIN_SPLIT_ROWS} rows"):
+        split_dataset(pd.DataFrame({"id": range(rows)}), 0.5, seed=42)
+
+
+def test_dataset_with_the_minimum_rows_is_split() -> None:
+    """Exactly five rows are enough to split."""
+    train, test = split_dataset(pd.DataFrame({"id": range(MIN_SPLIT_ROWS)}), 0.2, seed=42)
+
+    assert (len(train), len(test)) == (4, 1)
+
+
 def test_split_that_would_leave_training_empty_is_rejected() -> None:
     """A single row cannot be split into two non-empty subsets."""
     with pytest.raises(ValueError):
@@ -127,14 +141,15 @@ def test_split_does_not_change_global_random_state(frame: pd.DataFrame) -> None:
 @pytest.mark.parametrize(
     ("rows", "fraction", "expected_train", "expected_test"),
     [
-        (2, 0.5, 1, 1),  # The smallest dataset that can be split.
-        (2, 0.01, 1, 1),  # A tiny fraction still gives the test subset one row.
+        (5, 0.5, 2, 3),  # The smallest dataset that can be split.
+        (5, 0.01, 4, 1),  # A tiny fraction still gives the test subset one row.
+        (4, 0.5, None, None),  # Fewer than five rows are not split.
         (10, 0.01, 9, 1),
         (10, 0.9, 1, 9),  # The largest fraction that leaves one training row.
         (10, 0.99, None, None),  # Rounding up would leave training empty.
         (0, 0.5, None, None),  # An empty dataset cannot be split.
     ],
-    ids=["2-rows-half", "2-rows-tiny", "10-rows-tiny", "10-rows-90", "10-rows-99", "empty"],
+    ids=["5-rows-half", "5-rows-tiny", "4-rows", "10-rows-tiny", "10-rows-90", "10-rows-99", "empty"],
 )
 def test_split_limits(rows: int, fraction: float, expected_train: int | None, expected_test: int | None) -> None:
     """At the limits each subset keeps at least one row, or the split is rejected with ``ValueError``."""
@@ -149,8 +164,8 @@ def test_split_limits(rows: int, fraction: float, expected_train: int | None, ex
 
 
 def test_valid_splits_never_leave_a_subset_empty() -> None:
-    """For every dataset of 2 to 30 rows and every whole percentage, an accepted split fills both subsets."""
-    for rows in range(2, 31):
+    """For every dataset of 5 to 30 rows and every whole percentage, an accepted split fills both subsets."""
+    for rows in range(MIN_SPLIT_ROWS, 31):
         frame = pd.DataFrame({"id": range(rows)})
         for percent in range(1, 100):
             fraction = percent / 100
@@ -169,7 +184,7 @@ def test_valid_splits_never_leave_a_subset_empty() -> None:
 
 @pytest.mark.parametrize(
     ("rows", "fraction", "expected_test"),
-    [(10, 0.21, 3), (10, 0.29, 3), (3, 0.34, 2), (3, 0.33, 1), (7, 0.5, 4)],
+    [(10, 0.21, 3), (10, 0.29, 3), (6, 0.34, 3), (6, 0.33, 2), (7, 0.5, 4)],
 )
 def test_test_subset_rounds_up(rows: int, fraction: float, expected_test: int) -> None:
     """A fractional number of test rows is always rounded up, even when it is just above a whole number."""
