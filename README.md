@@ -72,6 +72,8 @@ When you have selected and applied the strategy you will see information of the 
 Here you have the option of create a model or load it. If you load an apropieated formated model (in onnx extension), you will be able to continue to the prediction step.  
 When you create the model, the training process will start and after finish, there will be apear an graphic with training values and the button ***save model*** will active
 ![](docs/resources/dataset_loader/model_created.png)
+If you want, you could add a ddescription to the model wich will be shown in the sam text box where you wrote it when someone load the model.
+![](docs/resources/dataset_loader/description_model.png)
 When you press the button ***save model***, if you haven't enter an description in the description box, it will show  popup to confirm the save without description
 ![](docs/resources/dataset_loader/save_model_popup.png)
 in the other case it will open a file manager window to select the directory where you want to save the model.
