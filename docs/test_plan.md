@@ -1765,7 +1765,7 @@ One table is copied for each execution of the plan. In **Status**, write `Pass` 
 | CP-55 | | | | |
 | CP-56 | | | | |
 | CP-57 | Pablo F | 2026-12-03 | Pass | |
-| CP-58 | Pablo F | 2026-12-03 | Pass | |
+| CP-58 | Pablo F | 2026-12-03 | Fail | Doesnt show a message saying "not saved" |
 | CP-59 | Pablo F | 2026-12-03 | Pass | |
 | CP-60 | Pablo F | 2026-12-03 | Pass | |
 | CP-61 | | | | |
