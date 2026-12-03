@@ -1732,15 +1732,15 @@ One table is copied for each execution of the plan. In **Status**, write `Pass` 
 | CP-22 | Pablo F | 2026-12-03 | Pass | |
 | CP-23 | Pablo F | 2026-12-03 | Pass | |
 | CP-24 | Pablo F | 2026-12-03 | Fail | Allows the split to be performed |
-| CP-25 | | | | |
-| CP-26 | | | | |
-| CP-27 | | | | |
-| CP-28 | | | | |
-| CP-29 | | | | |
-| CP-30 | | | | |
-| CP-31 | | | | |
-| CP-32 | | | | |
-| CP-33 | | | | |
+| CP-25 | Pablo S | 2026-12-03 | Pass | |
+| CP-26 | Pablo S | 2026-12-03 | Pass | |
+| CP-27 | Pablo S | 2026-12-03 | Pass | |
+| CP-28 | Pablo S | 2026-12-03 | Pass | |
+| CP-29 | Pablo S | 2026-12-03 | Pass | |
+| CP-30 | Pablo S | 2026-12-03 | Pass | |
+| CP-31 | Pablo S | 2026-12-03 | Pass | |
+| CP-32 | Pablo S | 2026-12-03 | Pass | |
+| CP-33 | Pablo S | 2026-12-03 | Pass | |
 | CP-34 | Pablo F | 2026-12-03 | Pass | |
 | CP-35 | Pablo F | 2026-12-03 | Pass | |
 | CP-36 | Pablo F | 2026-12-03 | Pass | |
@@ -1752,12 +1752,12 @@ One table is copied for each execution of the plan. In **Status**, write `Pass` 
 | CP-42 | | | | |
 | CP-43 | | | | |
 | CP-44 | Adrian | 2026-12-03 | Pass | |
-| CP-45 | | | | |
-| CP-46 | | | | |
-| CP-47 | | | | |
-| CP-48 | | | | |
-| CP-49 | | | | |
-| CP-50 | | | | |
+| CP-45 | Pablo S | 2026-12-03 | Pass | |
+| CP-46 | Pablo S | 2026-12-03 | Pass | |
+| CP-47 | Pablo S | 2026-12-03 | Fail | The model picker opens before the discard prompt. |
+| CP-48 | Pablo S | 2026-12-03 | Fail | The dataset picker opens before the discard prompt. |
+| CP-49 | Pablo S | 2026-12-03 | Pass | |
+| CP-50 | Pablo S | 2026-12-03 | Pass | |
 | CP-51 | Adrian | 2026-12-03 | Pass | |
 | CP-52 | | | | |
 | CP-53 | Adrian | 2026-12-03 | Pass | |
