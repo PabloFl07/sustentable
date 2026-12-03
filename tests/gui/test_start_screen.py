@@ -131,7 +131,8 @@ def test_cancelled_or_failed_dataset_keeps_the_start_screen_and_allows_another_t
             errors.assert_not_called()
         else:
             errors.assert_called_once()
-            assert errors.call_args.kwargs == {"title": OPEN_ERROR_TITLE}
+            # The start dialog is the active modal, so the error must belong to it to open over it.
+            assert errors.call_args.kwargs == {"title": OPEN_ERROR_TITLE, "owner": window.start_screen}
         assert window.start_screen.dataset_tile.effective_enabled
 
         await window.click(window.start_screen.dataset_tile)

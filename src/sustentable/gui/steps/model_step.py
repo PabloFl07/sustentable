@@ -8,6 +8,8 @@ from pysual import Button, ChangeEvent, ClickEvent, Container, Event, Label, Scr
 from sustentable.core.model.regression import RegressionModel, format_metric
 
 STEP_HEIGHT = 198
+# In a narrow window the formula and metrics move under the buttons and the description, so the step is taller.
+COMPACT_STEP_HEIGHT = 390
 _READY = "Ready. The model is fitted with the training subset only and evaluated on both subsets."
 _NO_FORMULA = "Create the model to see its formula."
 # Status of a created model until it is saved, so the user knows that closing the application would lose it.
@@ -51,7 +53,7 @@ class ModelStep(Step):
         ``status`` keeps the prerequisite and save messages for the footer. It is not shown under the buttons:
         creating a model reports the result in a message box instead.
         """
-        super().__init__(title="Model", direction="horizontal", height=STEP_HEIGHT, padding=8, spacing=16, **properties)
+        super().__init__(title="Model", layout="grid", height=STEP_HEIGHT, padding=8, spacing=16, **properties)
         self._prerequisite = ""
         self._model: RegressionModel | None = None
         self._loaded = False
@@ -62,7 +64,7 @@ class ModelStep(Step):
         self._written = False
         box, muted = tokens.raised, tokens.muted
 
-        actions = Container(parent=self, layout="stack", spacing=4, width=_ACTIONS_WIDTH)
+        self._actions = actions = Container(parent=self, layout="stack", spacing=4)
         Label(parent=actions, text="MODEL", height=_CAPTION_HEIGHT, font_size=13, foreground=muted)
         commands = Container(parent=actions, layout="stack", padding=8, spacing=6, background=box)
         self.create_button = Button(parent=commands, text="Create model", height=_BUTTON_HEIGHT)
@@ -72,7 +74,7 @@ class ModelStep(Step):
         # Kept for the footer and for tests. The creation result is a message box, not a label under the buttons.
         self.status = Label(parent=self, visible=False)
 
-        details = Container(parent=self, layout="stack", spacing=6, flex=1)
+        self._details = details = Container(parent=self, layout="stack", spacing=6)
         self.formula_caption = Label(parent=details, height=_CAPTION_HEIGHT, font_size=13, foreground=muted)
         formula_line = ScrollArea(parent=details, layout="stack", direction="horizontal", padding=8, height=_FORMULA_HEIGHT, background=box)
         self.formula = Label(parent=formula_line, word_wrap=False, font_family="mono", height=20, background=box)
@@ -82,7 +84,7 @@ class ModelStep(Step):
         self.r2_values = _row(table, box, ("Determination (R²)", _NO_VALUE, _NO_VALUE))
         self.mse_values = _row(table, box, ("Mean squared error", _NO_VALUE, _NO_VALUE))
 
-        description = Container(parent=self, layout="stack", spacing=4, width=_DESCRIPTION_WIDTH)
+        self._description_box = description = Container(parent=self, layout="stack", spacing=4)
         Label(parent=description, text="DESCRIPTION", height=_CAPTION_HEIGHT, font_size=13, foreground=muted)
         self.description = TextBox(
             parent=description,
@@ -91,7 +93,22 @@ class ModelStep(Step):
             placeholder="Optional: what the model predicts and how to use it.",
             flex=1,
         )
+        self.set_compact(False)
         self._refresh()
+
+    def set_compact(self, compact: bool) -> None:
+        """Lay the step out for a narrow window, or for a wide one when ``compact`` is false.
+
+        Wide, the buttons, the formula with the metrics and the description sit side by side. Narrow, the formula and
+        metrics need the whole width, so they move to a second row under the buttons and the description.
+        """
+        if compact:
+            self.update(column_tracks=(_ACTIONS_WIDTH, "*"), row_tracks=("auto", "*"), height=COMPACT_STEP_HEIGHT)
+            places = {self._actions: (0, 0, 1), self._description_box: (0, 1, 1), self._details: (1, 0, 2)}
+        else:
+            self.update(column_tracks=(_ACTIONS_WIDTH, "*", _DESCRIPTION_WIDTH), row_tracks=("*",), height=STEP_HEIGHT)
+            places = {self._actions: (0, 0, 1), self._details: (0, 1, 1), self._description_box: (0, 2, 1)}
+        self.update_children({box: {"grid_row": row, "grid_col": col, "grid_col_span": span} for box, (row, col, span) in places.items()})
 
     @property
     def model(self) -> RegressionModel | None:

@@ -275,10 +275,6 @@ def test_valid_splits_never_leave_a_subset_empty() -> None:
             assert len(train) + len(test) == rows
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="percent / 100 * rows has floating point error (0.07 * 100 = 7.000000000000001), so ceil() adds an extra row",
-)
 @pytest.mark.parametrize(("rows", "percent"), [(100, 7), (50, 14), (25, 28)])
 def test_exact_percentage_is_not_rounded_up(rows: int, percent: int) -> None:
     """When the percentage gives a whole number of rows, no extra row is added to the test subset.

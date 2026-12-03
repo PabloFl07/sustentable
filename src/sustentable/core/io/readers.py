@@ -12,6 +12,7 @@ error derives from ``DataImportError`` (see ``sustentable.core.io.exceptions``).
 import sqlite3 as sql
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import TextIO
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
@@ -158,8 +159,16 @@ class Reader(ABC):
         self._file_path = Path(value)
 
 
+def _detect_separator(file: TextIO) -> str:
+    """Return ``;`` when the header line has more semicolons than commas, as Excel in Spanish saves it, and ``,`` otherwise."""
+    for line in file:
+        if line.strip():
+            return ";" if line.count(";") > line.count(",") else ","
+    return ","
+
+
 class CSVReader(Reader):
-    """Reader for CSV files encoded in UTF-8."""
+    """Reader for CSV files encoded in UTF-8, separated by commas or semicolons."""
 
     def _get_file_check(self) -> CSVFileCheck:
         return CSVFileCheck(self.file_path)
@@ -170,7 +179,9 @@ class CSVReader(Reader):
             # Text mode turns \r\n and \r into \n, so a line break inside a quoted value reads the same whatever system
             # saved the file. utf-8-sig drops the BOM Excel writes, as pandas does when it opens the path itself.
             with self.file_path.open(encoding="utf-8-sig") as file:
-                return read_csv(file, header=0)
+                separator = _detect_separator(file)
+                file.seek(0)
+                return read_csv(file, header=0, sep=separator)
         except errors.EmptyDataError:
             # Only blank lines: the file is empty, not corrupted, so not_empty() reports it.
             return None

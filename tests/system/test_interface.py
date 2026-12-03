@@ -185,11 +185,6 @@ def test_cp59_error_messages_are_pop_ups_without_technical_details(app, tmp_path
     assert not TECHNICAL.search(message), f"the message has technical details: {message!r}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="found by the automation: an error cannot open over the start dialog (LifecycleError), and the window stays on 'Loading dataset…'",
-)
 def test_cp59_error_message_shown_over_start_dialog(app, tmp_path):
     """An invalid dataset chosen from the start dialog shows its error message, as when it is chosen with "Browse".
 
@@ -210,14 +205,9 @@ def _complete_flow(app, housing_csv: Path) -> None:
     app.prepare_model(FOUR_INPUTS, OUTPUT, DELETE_ROWS)
 
 
-def _cut_off(step: str, reason: str) -> object:
-    """A parameter for ``step`` that is expected to fail because a control is cut off, as ``reason`` describes."""
-    return pytest.param(step, marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"found by the automation: {reason}"))
-
-
 @pytest.mark.parametrize(
     "step",
-    ["Dataset", "Split", _cut_off("Preprocess", "the label 'Constant value' is shortened to 'Constant val…'"), "Model", "Predict"],
+    ["Dataset", "Split", "Preprocess", "Model", "Predict"],
 )
 def test_cp60_every_control_visible_on_reference_screen(app, housing_csv, step):
     """On a 1366 × 768 screen, every control of the step is drawn whole and inside the window.
@@ -240,8 +230,8 @@ def test_cp60_every_control_visible_on_reference_screen(app, housing_csv, step):
     [
         "Dataset",
         "Split",
-        _cut_off("Preprocess", "the missing values summary and 'Constant value' are shortened"),
-        _cut_off("Model", "the formula caption is shortened and the metrics table is cut off"),
+        "Preprocess",
+        "Model",
         "Predict",
     ],
 )

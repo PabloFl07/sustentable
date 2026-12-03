@@ -227,7 +227,6 @@ def test_parse_constant_rejects_overflow(text: str) -> None:
         parse_constant(text)
 
 
-@pytest.mark.xfail(strict=True, reason="float() accepts underscores between digits, so '1_000' is read as 1000")
 def test_parse_constant_rejects_underscores() -> None:
     """Text with underscores between digits is not accepted as a number.
 
@@ -290,7 +289,6 @@ def test_int64_with_whole_fill_value_stays_int64(
     assert result.train.n.dtype == result.test.n.dtype == "Int64"
 
 
-@pytest.mark.xfail(strict=True, reason="pandas raises TypeError when a non-whole fill value is put into an Int64 column")
 @pytest.mark.parametrize(("strategy", "constant"), [(NanStrategy.MEAN, None), (NanStrategy.MEDIAN, None), (NanStrategy.CONSTANT, 2.5)])
 def test_int64_with_fractional_fill_value_does_not_leak_type_error(strategy: NanStrategy, constant: float | None) -> None:
     """A fill value with decimals in an ``Int64`` column either works or raises ``ValueError``, never a pandas error.
@@ -397,7 +395,6 @@ def test_delete_refuses_to_empty_either_subset(train_x: list[float], test_x: lis
         process_nan_values(DataFrame({"x": train_x}), DataFrame({"x": test_x}), ["x"], NanStrategy.DELETE)
 
 
-@pytest.mark.xfail(strict=True, reason="fillna() puts the number among the text and turns the column into object")
 def test_constant_on_text_column_is_rejected() -> None:
     """A numeric constant cannot fill a text column, so CONSTANT rejects it like MEAN and MEDIAN do.
 

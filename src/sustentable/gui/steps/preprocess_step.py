@@ -15,6 +15,10 @@ STRATEGY_LABELS: dict[NanStrategy, str] = {
     NanStrategy.CONSTANT: "Fill with a constant value",
 }
 _NO_SPLIT = "Confirm the split before preprocessing."
+_LABEL_WIDTH = 124
+STEP_HEIGHT = 196
+# In a narrow window the options move under the report, so the step is taller.
+COMPACT_STEP_HEIGHT = 380
 
 
 class PreprocessStep(Step):
@@ -30,25 +34,32 @@ class PreprocessStep(Step):
 
     def __init__(self, **properties: object) -> None:
         """Place the missing-value report next to the treatment options."""
-        super().__init__(title="Preprocess", direction="horizontal", height=196, padding=8, spacing=16, **properties)
+        super().__init__(title="Preprocess", direction="horizontal", height=STEP_HEIGHT, padding=8, spacing=16, **properties)
         self._report: DataFrame | None = None
         self._current: DataFrame | None = None
         self._rows: list[Label] = []
 
-        report = Container(parent=self, layout="stack", spacing=4, flex=1)
+        self._report_box = report = Container(parent=self, layout="stack", spacing=4, flex=1)
         self.summary = Label(parent=report, text=_NO_SPLIT, height=24)
         self.report_list = ScrollArea(parent=report, layout="stack", spacing=4, flex=1)
 
-        options = Container(parent=self, layout="stack", spacing=8, flex=1)
+        self._options_box = options = Container(parent=self, layout="stack", spacing=8, flex=1)
         strategy_row = Container(parent=options, layout="stack", direction="horizontal", spacing=12, height=36)
-        Label(parent=strategy_row, text="Strategy", width=112)
+        Label(parent=strategy_row, text="Strategy", width=_LABEL_WIDTH)
         self.strategy = Dropdown(parent=strategy_row, items=tuple(STRATEGY_LABELS.values()), selected_index=0, flex=1)
         constant_row = Container(parent=options, layout="stack", direction="horizontal", spacing=12, height=36)
-        Label(parent=constant_row, text="Constant value", width=112)
+        Label(parent=constant_row, text="Constant value", width=_LABEL_WIDTH)
         self.constant = TextBox(parent=constant_row, placeholder="Numeric value, e.g. 0", flex=1)
         self.apply_button = Button(parent=options, text="Apply preprocessing", width=200, height=36)
         self.status = Label(parent=options, text="", flex=1, word_wrap=True)
         self._refresh()
+
+    def set_compact(self, compact: bool) -> None:
+        """Stack the report above the options for a narrow window, or place them side by side when ``compact`` is false.
+
+        Side by side in a narrow window, each half is too narrow for the summary line and the option labels.
+        """
+        self.update(direction="vertical" if compact else "horizontal", height=COMPACT_STEP_HEIGHT if compact else STEP_HEIGHT)
 
     def load(self, train: DataFrame | None, test: DataFrame | None, columns: list[Hashable]) -> None:
         """Report the missing values of a confirmed split, or clear the report when ``train`` is ``None``."""

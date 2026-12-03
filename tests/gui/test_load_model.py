@@ -307,7 +307,8 @@ def test_cancelled_or_failed_load_keeps_the_previous_state_and_allows_another_tr
         assert window.start_screen.visible and window.model is None
         assert errors.call_count == (outcome != "cancelled")
         if errors.called:
-            assert errors.call_args.kwargs == {"title": LOAD_ERROR_TITLE}
+            # The start dialog is the active modal, so the error must belong to it to open over it.
+            assert errors.call_args.kwargs == {"title": LOAD_ERROR_TITLE, "owner": window.start_screen}
             if outcome != "dialog error":
                 assert str(first) in errors.call_args.args[0]
 

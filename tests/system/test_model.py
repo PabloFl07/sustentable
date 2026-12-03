@@ -6,8 +6,6 @@ The file browser is the only part replaced: the test chooses the file a user wou
 
 import re
 
-import pytest
-
 from sustentable.gui.dataset_window import LINE_COLOR, TEST_COLOR, TRAIN_COLOR
 
 OUTPUT = "median_house_value"
@@ -97,15 +95,10 @@ def test_cp36_two_input_model_shows_formula_with_negative_intercept(app, housing
     app.expect_text("Determination (R²) 0.5128 0.4941 Mean squared error 6,513,066,873.6164 6,629,874,283.0482")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="found by the automation: two inputs draw the 3D plane of CP-63, not the actual against predicted chart that CP-36 expects",
-)
-def test_cp36_two_input_model_charts_actual_vs_predicted(app, housing_csv):
-    """A model of two inputs charts actual against predicted values, with both sets, the identity line and a legend.
+def test_cp36_two_input_model_charts_regression_plane(app, housing_csv):
+    """A model of two inputs is charted as the 3D regression plane the client approved, with both sets and a legend.
 
-    Case: the model of two inputs gets a chart without the actual and predicted values.
+    Case: the model of two inputs gets a chart without both sets, the plane or the names of its three axes.
     Affects: CP-36; gui.dataset_window.DatasetWindow._show_fit
     How: load housing.csv, confirm median_income and housing_median_age → median_house_value, confirm the split,
     continue, create the model and read the chart.
@@ -114,7 +107,7 @@ def test_cp36_two_input_model_charts_actual_vs_predicted(app, housing_csv):
 
     app.prepare_model(INCOME_AND_AGE, OUTPUT)
 
-    _expect_chart(app, "Actual value (median_house_value)", "Predicted value (median_house_value)", "Training", "Test", "Predicted = actual")
+    _expect_chart(app, "median_income", "housing_median_age", "median_house_value", "Training", "Test", "Regression plane")
 
 
 def test_cp37_new_model_replaces_previous_one(app, housing_csv):

@@ -55,10 +55,7 @@ def _assert_people(data: DataFrame) -> None:
         "example_uppercase_csv",
         "example_bom_csv",
         "example_blank_lines_between_rows_csv",
-        pytest.param(
-            "example_semicolon_csv",
-            marks=pytest.mark.xfail(strict=True, reason="CSVReader does not detect the separator, so it reads a single 'name;age' column"),
-        ),
+        "example_semicolon_csv",
         "example_xlsx",
         "example_xls",
         "example_sqlite",

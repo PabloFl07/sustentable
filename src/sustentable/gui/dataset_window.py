@@ -52,6 +52,8 @@ CREATED_TITLE = "Model created"
 LOAD_ERROR_TITLE = "Unable to load model"
 SAVE_ERROR_TITLE = "Unable to save model"
 SAVED_TITLE = "Model saved"
+# Below this window width the preprocess and model steps stack their parts, which do not fit side by side.
+COMPACT_WIDTH = 1000
 NO_DATA_NOTE = (
     "This model was loaded from a file, which holds no data, so there is no data table or fit chart. "
     "Its columns, formula and metrics are in the Model step, where its description can be edited and saved again. "
@@ -137,6 +139,8 @@ class DatasetWindow(App):
         self.confirm_dialog = ConfirmDialog(width=560, height=170)
         self._place_start_screen()
         self.loaded.connect(self._present_start_screen)
+        self.loaded.connect(self._fit_steps)
+        self.viewport_changed.connect(self._fit_steps)
         self._refresh()
 
     async def columns_step_on_edited(self, event: UiEvent) -> None:
@@ -179,7 +183,7 @@ class DatasetWindow(App):
             self.preprocessed_data = None
             self._clear_model()
             self.preprocess_step.clear_result()
-            self.error_dialog.show_error(str(error) or "Not enough memory to preprocess the dataset.", title="Unable to preprocess data")
+            self._show_error(str(error) or "Not enough memory to preprocess the dataset.", title="Unable to preprocess data")
             self._refresh()
             await self._show_raw_preview()
             return
@@ -199,7 +203,7 @@ class DatasetWindow(App):
                 model, plot = await asyncio.to_thread(_train_model, train, test, inputs, output)
                 self._show_fit(plot)
         except (TypeError, ValueError, MemoryError) as error:
-            self.error_dialog.show_error(str(error) or "Not enough memory to create the model.", title=MODEL_ERROR_TITLE)
+            self._show_error(str(error) or "Not enough memory to create the model.", title=MODEL_ERROR_TITLE)
             return
         self.model = model
         self.model_step.show_model(model)
@@ -248,7 +252,7 @@ class DatasetWindow(App):
         try:
             chosen = await self.choose_path(save=True, title="Save model", extensions=(MODEL_EXTENSION,), **proposal)
         except (CapabilityError, OSError, ValueError) as error:
-            self.error_dialog.show_error(str(error), title=SAVE_ERROR_TITLE)
+            self._show_error(str(error), title=SAVE_ERROR_TITLE)
             return
         except LifecycleError:
             return
@@ -257,7 +261,7 @@ class DatasetWindow(App):
         try:
             files = model_files(chosen)
         except ValueError as error:
-            self.error_dialog.show_error(str(error), title=SAVE_ERROR_TITLE)
+            self._show_error(str(error), title=SAVE_ERROR_TITLE)
             return
         # The save dialog already asked about the file it returned; ask about any other file that would be replaced.
         replaced = [path for path in files.paths if path != Path(chosen) and path.exists()]
@@ -271,7 +275,7 @@ class DatasetWindow(App):
             async with self._busy("Saving model…"):
                 await asyncio.to_thread(export_model, model, files.model, description)
         except (ModelExportError, OSError, ValueError) as error:
-            self.error_dialog.show_error(str(error), title=SAVE_ERROR_TITLE)
+            self._show_error(str(error), title=SAVE_ERROR_TITLE)
             return
         if panel.model is model:
             panel.show_saved(files.model, description)
@@ -329,7 +333,7 @@ class DatasetWindow(App):
                 async with self._busy("Splitting dataset…"):
                     self.train_data, self.test_data = await self.split_step.split()
             except (TypeError, ValueError, MemoryError) as error:
-                self.error_dialog.show_error(str(error) or "Not enough memory to split the dataset.", title="Unable to split dataset")
+                self._show_error(str(error) or "Not enough memory to split the dataset.", title="Unable to split dataset")
                 return
             self.preprocess_step.load(self.train_data, self.test_data, self._selected_columns())
             # Without missing values the split is already usable and preprocessing can be skipped.
@@ -419,6 +423,19 @@ class DatasetWindow(App):
         if self.start_screen.visible:
             self.start_screen.close()
 
+    def _fit_steps(self, event: UiEvent) -> None:
+        """Lay the steps out for the current window width."""
+        compact = self.viewport.width < COMPACT_WIDTH
+        self.preprocess_step.set_compact(compact)
+        self.model_step.set_compact(compact)
+
+    def _show_error(self, message: str, title: str) -> None:
+        """Open the error dialog over the start dialog when it is open, since a new modal must belong to the active one."""
+        if self.start_screen.visible:
+            self.error_dialog.show_error(message, title=title, owner=self.start_screen)
+        else:
+            self.error_dialog.show_error(message, title=title)
+
     def _show_notice(self, message: str, title: str) -> None:
         """Show ``message`` when the window is running, and keep the text when it is not.
 
@@ -495,7 +512,7 @@ class DatasetWindow(App):
             async with self._busy("Loading model…"):
                 saved = await asyncio.to_thread(import_model, path)
         except ModelImportError as error:
-            self.error_dialog.show_error(str(error), title=LOAD_ERROR_TITLE)
+            self._show_error(str(error), title=LOAD_ERROR_TITLE)
             return
         self._discard_dataset()
         self.model = saved.model
@@ -515,7 +532,7 @@ class DatasetWindow(App):
             try:
                 path = await self.choose_path(title=title, extensions=extensions)
             except (CapabilityError, OSError, ValueError) as error:
-                self.error_dialog.show_error(str(error), title=error_title)
+                self._show_error(str(error), title=error_title)
                 return None
             except LifecycleError:
                 return None
@@ -559,6 +576,7 @@ class DatasetWindow(App):
         path = await self._replacement_path(path, title="Open dataset", extensions=SUPPORTED_EXTENSIONS, error_title=OPEN_ERROR_TITLE)
         if path is None:
             return
+        failure = None
         async with self._busy("Loading dataset…"):
             try:
                 absolute_path, frame = await asyncio.to_thread(_read_dataset, path)
@@ -573,7 +591,10 @@ class DatasetWindow(App):
                 self.preview_label.text = self._dataset_caption
                 self.wizard.reset()
             except (DataImportError, OSError, TypeError, ValueError) as error:
-                self.error_dialog.show_error(str(error), title=OPEN_ERROR_TITLE)
+                failure = str(error)
+        # Shown once the busy state ends, because the start dialog is disabled while busy and cannot own a dialog then.
+        if failure is not None:
+            self._show_error(failure, title=OPEN_ERROR_TITLE)
 
     @asynccontextmanager
     async def _busy(self, message: str) -> AsyncIterator[None]:

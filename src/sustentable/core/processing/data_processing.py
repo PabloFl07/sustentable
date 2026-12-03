@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from pandas import DataFrame
-from pandas.api.types import is_numeric_dtype
+from pandas.api.types import is_integer_dtype, is_numeric_dtype
 
 MISSING_WARNING_RATIO = 0.2
 """Missing share of a training column above which a mean or median fill is reported as possibly unrepresentative."""
@@ -73,12 +73,14 @@ def has_nan_values(train: DataFrame, test: DataFrame, columns: Iterable[Hashable
 def parse_constant(text: str) -> float:
     """Convert the user's constant to a finite number.
 
-    Both ``.`` and ``,`` are accepted as the decimal separator.
+    Both ``.`` and ``,`` are accepted as the decimal separator. Underscores, which Python accepts between digits, are not.
 
     Raises:
         ValueError: If the text is empty, not numeric, or not finite.
     """
     cleaned = text.strip().replace(",", ".")
+    if "_" in cleaned:
+        raise ValueError(f"The constant value must be a number, got {text.strip()!r}.")
     try:
         value = float(cleaned)
     except ValueError:
@@ -132,7 +134,10 @@ def process_nan_values(
     fill_values = _fill_values(train, selected, strategy, constant_value)
     warnings = () if strategy is NanStrategy.CONSTANT else _representativeness_warnings(train, selected, strategy)
     train_changes, test_changes = _missing_count(train, selected), _missing_count(test, selected)
-    return PreprocessResult(train.fillna(fill_values), test.fillna(fill_values), strategy, train_changes, test_changes, warnings)
+    processed_train, processed_test = _widen_integer_columns(train, fill_values), _widen_integer_columns(test, fill_values)
+    return PreprocessResult(
+        processed_train.fillna(fill_values), processed_test.fillna(fill_values), strategy, train_changes, test_changes, warnings
+    )
 
 
 def _fill_values(train: DataFrame, columns: list[Hashable], strategy: NanStrategy, constant_value: float | None) -> dict[Hashable, float]:
@@ -142,6 +147,9 @@ def _fill_values(train: DataFrame, columns: list[Hashable], strategy: NanStrateg
             raise ValueError("A constant value must be provided.")
         if isinstance(constant_value, bool) or not isinstance(constant_value, int | float) or not math.isfinite(constant_value):
             raise ValueError("The constant value must be a finite number.")
+        for column in columns:
+            if not is_numeric_dtype(train[column]):
+                raise ValueError(f"Column '{column}' is not numeric, so it cannot be filled with a constant number.")
         return dict.fromkeys(columns, float(constant_value))
 
     values = {}
@@ -161,6 +169,12 @@ def _fill_values(train: DataFrame, columns: list[Hashable], strategy: NanStrateg
             )
         values[column] = float(value)
     return values
+
+
+def _widen_integer_columns(frame: DataFrame, fill_values: dict[Hashable, float]) -> DataFrame:
+    """Turn the integer columns whose fill value has decimals into ``Float64``, since pandas cannot put it in an ``Int64`` column."""
+    widened = [column for column, value in fill_values.items() if is_integer_dtype(frame[column]) and not value.is_integer()]
+    return frame.astype(dict.fromkeys(widened, "Float64")) if widened else frame
 
 
 def _representativeness_warnings(train: DataFrame, columns: list[Hashable], strategy: NanStrategy) -> tuple[str, ...]:
