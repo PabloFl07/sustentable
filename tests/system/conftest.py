@@ -347,6 +347,13 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Skip tests using the Linux file dialog before Playwright starts its session-scoped browser."""
+    if not sys.platform.startswith("linux") and isinstance(item, pytest.Function) and "files" in item.fixturenames:
+        pytest.skip("the fake file browser replaces zenity, which Pysual only uses on Linux")
+
+
 @pytest.fixture(scope="session")
 def browser_context_args(browser_context_args: dict) -> dict:
     """Open every page with the reference screen size of the test plan."""
@@ -364,8 +371,6 @@ def housing_csv() -> Path:
 @pytest.fixture
 def files(tmp_path: Path) -> FileBrowser:
     """The fake file browser, installed in a folder of its own."""
-    if not sys.platform.startswith("linux"):
-        pytest.skip("the fake file browser replaces zenity, which Pysual only uses on Linux")
     folder = tmp_path / "file_browser"
     folder.mkdir()
     return FileBrowser(folder)
