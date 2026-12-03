@@ -1721,9 +1721,9 @@ One table is copied for each execution of the plan. In **Status**, write `Pass` 
 | CP-11 | | | | |
 | CP-12 | | | | |
 | CP-13 | Adrian | 2026-12-03 | Pass | |
-| CP-14 | | | | |
-| CP-15 | | | | |
-| CP-16 | Adrián | 2026-12-03 | Fail | The error message apears in step 8 instead of 8|
+| CP-14 | Adrian | 2026-12-03 | Pass | |
+| CP-15 | Adrian | 2026-12-03 | Pass | |
+| CP-16 | Adrián | 2026-12-03 | Fail | The error message apears in step 8 instead of 5|
 | CP-17 | Pablo F | 2026-12-03 | Pass | |
 | CP-18 | Pablo F | 2026-12-03 | Pass | |
 | CP-19 | Pablo F | 2026-12-03 | Pass | |
@@ -1746,11 +1746,11 @@ One table is copied for each execution of the plan. In **Status**, write `Pass` 
 | CP-36 | Pablo F | 2026-12-03 | Pass | |
 | CP-37 | Pablo F | 2026-12-03 | Pass | |
 | CP-38 | Pablo F | 2026-12-03 | Pass | |
-| CP-39 | Adrian | 2026-12-03 | Fail | Before creating model alows wirte in description area |
-| CP-40 | | | | |
-| CP-41 | | | | |
-| CP-42 | | | | |
-| CP-43 | | | | |
+| CP-39 | Adrian | 2026-12-03 | Fail | Before creating model allows write in description area |
+| CP-40 | Adrian | 2026-12-03 | Pass | |
+| CP-41 | Adrian | 2026-12-03 | Pass | |
+| CP-42 | Adrian | 2026-12-03 | Pass | |
+| CP-43 | Adrian | 2026-12-03 | Pass | |
 | CP-44 | Adrian | 2026-12-03 | Pass | |
 | CP-45 | Pablo S | 2026-12-03 | Pass | |
 | CP-46 | Pablo S | 2026-12-03 | Pass | |
@@ -1759,7 +1759,7 @@ One table is copied for each execution of the plan. In **Status**, write `Pass` 
 | CP-49 | Pablo S | 2026-12-03 | Pass | |
 | CP-50 | Pablo S | 2026-12-03 | Pass | |
 | CP-51 | Adrian | 2026-12-03 | Pass | |
-| CP-52 | | | | |
+| CP-52 | Adrian | 2026-12-03 | Pass | |
 | CP-53 | Adrian | 2026-12-03 | Pass | |
 | CP-54 | | | | |
 | CP-55 | | | | |
