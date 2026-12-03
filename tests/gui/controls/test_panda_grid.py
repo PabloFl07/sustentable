@@ -22,7 +22,12 @@ class _BrokenText:
 
 
 def test_constructor_loads_a_frame_and_forwards_control_properties() -> None:
-    """The custom control is a DataGrid and accepts normal layout properties."""
+    """A grid built from a dataframe shows its rows and keeps the layout properties it is given.
+
+    Case: the constructor swallows ``flex`` or ``min_height``, or does not load the frame.
+    Affects: gui.controls.panda_grid.PandaGrid.__init__
+    How: a one-column frame of two ages with ``flex=1`` and ``min_height=240``.
+    """
     grid = PandaGrid(DataFrame({"age": [19, 21]}), flex=1, min_height=240)
 
     assert isinstance(grid, DataGrid)
@@ -32,7 +37,12 @@ def test_constructor_loads_a_frame_and_forwards_control_properties() -> None:
 
 
 def test_constructor_without_a_frame_accepts_native_grid_records() -> None:
-    """Omitting a dataframe preserves the normal DataGrid constructor."""
+    """Without a dataframe the grid accepts columns and rows like a plain ``DataGrid``.
+
+    Case: the dataframe argument becomes required, breaking code that builds the grid empty.
+    Affects: gui.controls.panda_grid.PandaGrid.__init__
+    How: one ``GridColumn`` and one ``GridRow`` passed directly.
+    """
     column = GridColumn("name", "Name")
     row = GridRow("person", ("Ana",))
 
@@ -44,13 +54,23 @@ def test_constructor_without_a_frame_accepts_native_grid_records() -> None:
 
 @pytest.mark.parametrize("property_name", ["columns", "rows"])
 def test_constructor_rejects_records_alongside_a_frame(property_name: str) -> None:
-    """A supplied dataframe has one unambiguous source of columns and rows."""
+    """Passing a dataframe together with columns or rows raises ``TypeError``.
+
+    Case: one of the two sources silently wins, so the grid shows something other than expected.
+    Affects: gui.controls.panda_grid.PandaGrid.__init__
+    How: a dataframe with ``columns=()``, and with ``rows=()``.
+    """
     with pytest.raises(TypeError, match="either a dataframe"):
         PandaGrid(DataFrame({"age": [19]}), **{property_name: ()})
 
 
 def test_real_numbers_use_numeric_columns_and_native_scalar_values() -> None:
-    """Real numbers align right while booleans, dates, and mixed columns stay text."""
+    """Real-number columns are numeric and right-aligned; booleans, dates and mixed columns are text.
+
+    Case: booleans are sorted as numbers, NumPy scalars reach the native grid, or non-finite numbers are shown.
+    Affects: gui.controls.panda_grid._grid_records
+    How: one row with a value of each common type and one with their missing or extreme counterparts.
+    """
     frame = DataFrame(
         {
             "name": ["Ana", None],
@@ -91,7 +111,12 @@ def test_real_numbers_use_numeric_columns_and_native_scalar_values() -> None:
 
 
 def test_missing_scalar_values_become_empty_cells() -> None:
-    """Pandas and NumPy missing sentinels never become their textual spellings."""
+    """Every pandas and NumPy missing value becomes an empty cell.
+
+    Case: a missing value is shown as ``nan``, ``<NA>`` or ``NaT``.
+    Affects: gui.controls.panda_grid._grid_records
+    How: an ``object`` column with ``None``, ``pd.NA``, ``NaT``, ``float32`` NaN and ``datetime64`` NaT.
+    """
     frame = DataFrame({"value": Series([None, NA, NaT, np.float32("nan"), np.datetime64("NaT", "ns")], dtype=object)})
 
     grid = PandaGrid(frame)
@@ -100,7 +125,12 @@ def test_missing_scalar_values_become_empty_cells() -> None:
 
 
 def test_nonfinite_numpy_numbers_in_a_mixed_column_become_empty_cells() -> None:
-    """Nonfinite numbers are missing even when text forces the column to be text."""
+    """Non-finite NumPy numbers in a text column become empty cells.
+
+    Case: they are shown as ``inf`` or ``nan`` because the column is treated as text.
+    Affects: gui.controls.panda_grid._grid_records
+    How: an ``object`` column with infinite and NaN NumPy floats and the text ``x``.
+    """
     frame = DataFrame({"value": Series([np.float32("inf"), "x", np.float64("-inf"), np.float32("nan")], dtype=object)})
 
     grid = PandaGrid(frame)
@@ -110,7 +140,12 @@ def test_nonfinite_numpy_numbers_in_a_mixed_column_become_empty_cells() -> None:
 
 
 def test_duplicate_headers_and_indexes_keep_distinct_positions() -> None:
-    """Duplicate dataframe labels do not merge columns or produce duplicate row keys."""
+    """Duplicate column labels and index values give distinct column and row keys.
+
+    Case: duplicate labels merge two columns or produce repeated keys the native grid rejects.
+    Affects: gui.controls.panda_grid._grid_records
+    How: two columns named ``value`` and two rows with index ``person``.
+    """
     frame = DataFrame([["Ana", 19], ["Bo", 21]], columns=["value", "value"], index=["person", "person"])
 
     grid = PandaGrid(frame)
@@ -123,14 +158,24 @@ def test_duplicate_headers_and_indexes_keep_distinct_positions() -> None:
 
 
 def test_headers_are_normalized_to_one_line() -> None:
-    """Whitespace is collapsed and non-string column labels remain displayable."""
+    """Header whitespace is collapsed into one line and non-text labels are shown as text.
+
+    Case: a header with line breaks or tabs breaks the header row, or a numeric label fails.
+    Affects: gui.controls.panda_grid._grid_records
+    How: labels with surrounding spaces, a tab and a line break, a blank label and the number 42.
+    """
     grid = PandaGrid(DataFrame([[1, 2, 3]], columns=["  first\n\tlast  ", " \t\n", 42]))
 
     assert [column.title for column in grid.columns] == ["first last", "", "42"]
 
 
 def test_loading_a_new_frame_replaces_all_previous_records() -> None:
-    """Reloading uses the new schema and rows without retaining old cells."""
+    """Loading a new frame replaces every previous column and row.
+
+    Case: old columns or rows remain after loading a frame with a different schema.
+    Affects: gui.controls.panda_grid.PandaGrid.load_dataframe
+    How: a two-column frame replaced by a one-column, one-row frame.
+    """
     grid = PandaGrid(DataFrame({"name": ["Ana", "Bo"], "age": [19, 21]}))
 
     grid.load_dataframe(DataFrame({"score": [1.5]}))
@@ -148,7 +193,12 @@ def test_loading_a_new_frame_replaces_all_previous_records() -> None:
     ],
 )
 def test_empty_frames_replace_previous_data(frame: DataFrame, titles: list[str], cells: list[tuple[object, ...]]) -> None:
-    """Empty rows or columns are supported and clear the corresponding old data."""
+    """Frames without rows or columns are loaded and clear the old data.
+
+    Case: an empty frame raises an error or leaves the previous table visible.
+    Affects: gui.controls.panda_grid.PandaGrid.load_dataframe
+    How: a frame without anything, one with a column but no rows, and one with rows but no columns.
+    """
     grid = PandaGrid(DataFrame({"old": [1]}))
 
     grid.load_dataframe(frame)
@@ -160,7 +210,12 @@ def test_empty_frames_replace_previous_data(frame: DataFrame, titles: list[str],
 
 @pytest.mark.parametrize("invalid_frame", [None, {"age": [19]}, [[19]], Series([19])])
 def test_loading_invalid_input_keeps_previous_records(invalid_frame: object) -> None:
-    """The public loader requires a dataframe without changing existing data on failure."""
+    """Loading something that is not a dataframe raises ``TypeError`` and keeps the table.
+
+    Case: a dict or a Series is half-converted and replaces the table.
+    Affects: gui.controls.panda_grid.PandaGrid.load_dataframe
+    How: ``None``, a dict, a nested list and a Series.
+    """
     grid = PandaGrid(DataFrame({"age": [19]}))
     previous_columns, previous_rows = grid.columns, grid.rows
 
@@ -172,7 +227,12 @@ def test_loading_invalid_input_keeps_previous_records(invalid_frame: object) -> 
 
 
 def test_snapshot_does_not_mutate_or_retain_live_frame_values() -> None:
-    """Loading leaves the frame intact and subsequent frame mutations cannot alter cells."""
+    """Loading leaves the frame intact, and later changes to the frame do not change the grid.
+
+    Case: the grid keeps references to the frame, so editing it later changes the cells shown.
+    Affects: gui.controls.panda_grid.PandaGrid.load_dataframe
+    How: a frame is loaded, then a cell and the column names are changed.
+    """
     frame = DataFrame({"name": ["Ana"], "age": [19]})
     original = frame.copy(deep=True)
 
@@ -187,7 +247,12 @@ def test_snapshot_does_not_mutate_or_retain_live_frame_values() -> None:
 
 
 def test_conversion_failure_keeps_records_selection_and_sorting() -> None:
-    """A late cell conversion failure cannot publish a partially converted table."""
+    """A cell that fails to convert leaves the previous table, selection and sorting unchanged.
+
+    Case: a partially converted table is shown, or the selection and sorting are reset.
+    Affects: gui.controls.panda_grid.PandaGrid.load_dataframe
+    How: a grid with a selection and descending sort loads a frame whose second cell raises in ``__str__``.
+    """
     grid = PandaGrid(DataFrame({"age": [19, 21]}))
     grid.update(selected_key="1", selected_column=0, sort_key="c0", sort_descending=True)
     previous_columns, previous_rows = grid.columns, grid.rows
@@ -205,7 +270,12 @@ def test_conversion_failure_keeps_records_selection_and_sorting() -> None:
 
 @pytest.mark.parametrize("invalid_frame", [DataFrame({"text": ["x" * 4097]}), DataFrame([range(641)])])
 def test_native_grid_validation_failure_keeps_the_previous_table(invalid_frame: DataFrame) -> None:
-    """Native limits on text length and column count fail atomically."""
+    """A frame beyond the native grid limits is rejected without changing the table or selection.
+
+    Case: the native validation fails after the new columns were set, leaving a broken table.
+    Affects: gui.controls.panda_grid.PandaGrid.load_dataframe
+    How: a text cell of 4097 characters, and a frame of 641 columns.
+    """
     grid = PandaGrid(DataFrame({"age": [19, 21]}))
     grid.update(selected_key="1", selected_column=0)
     previous_columns, previous_rows = grid.columns, grid.rows
@@ -220,7 +290,12 @@ def test_native_grid_validation_failure_keeps_the_previous_table(invalid_frame: 
 
 
 def test_text_at_the_native_length_limit_is_preserved() -> None:
-    """The adapter does not truncate valid text or reject the allowed boundary."""
+    """Text exactly at the native length limit is shown whole.
+
+    Case: an off-by-one limit truncates or rejects valid text.
+    Affects: gui.controls.panda_grid._grid_records
+    How: a cell of 4096 ``ñ`` characters.
+    """
     text = "ñ" * 4096
 
     grid = PandaGrid(DataFrame({"text": [text]}))
@@ -229,7 +304,12 @@ def test_text_at_the_native_length_limit_is_preserved() -> None:
 
 
 def test_async_conversion_leaves_grid_controls_responsive(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Preparation runs outside the UI owner, while the old snapshot remains usable until replacement."""
+    """While a frame is converted in a worker, the grid stays usable and keeps showing the old table.
+
+    Case: the conversion runs on the UI thread, or the table is cleared before the new one is ready.
+    Affects: gui.controls.panda_grid.PandaGrid.load_dataframe_async
+    How: the conversion is held by an event while the selection is changed; then it is released.
+    """
     grid = PandaGrid(DataFrame({"age": [19, 21]}))
     previous_columns, previous_rows = grid.columns, grid.rows
     replacement = DataFrame({"score": [1.5]})
@@ -274,7 +354,12 @@ def test_async_conversion_leaves_grid_controls_responsive(monkeypatch: pytest.Mo
 
 @pytest.mark.parametrize("invalid_frame", [DataFrame({"text": ["x" * 4097]}), DataFrame({"value": ["valid", _BrokenText()]})])
 def test_async_conversion_or_validation_failure_keeps_previous_data(invalid_frame: DataFrame) -> None:
-    """Failures from both worker conversion and UI validation propagate without replacing the table."""
+    """A failure in the worker conversion or in the native validation keeps the previous table, selection and sorting.
+
+    Case: an async failure replaces the table or resets the selection.
+    Affects: gui.controls.panda_grid.PandaGrid.load_dataframe_async
+    How: an oversized text cell, and a cell that raises in ``__str__``.
+    """
     grid = PandaGrid(DataFrame({"age": [19, 21]}))
     grid.update(selected_key="1", selected_column=0, sort_key="c0", sort_descending=True)
     previous_columns, previous_rows = grid.columns, grid.rows
@@ -290,7 +375,12 @@ def test_async_conversion_or_validation_failure_keeps_previous_data(invalid_fram
 
 
 def test_cancelled_async_conversion_cannot_overwrite_a_newer_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A cancelled conversion may finish in its worker, but its result is never committed."""
+    """A cancelled conversion that finishes late never replaces a newer table.
+
+    Case: the late result of the cancelled worker is committed over the table loaded after it.
+    Affects: gui.controls.panda_grid.PandaGrid.load_dataframe_async
+    How: a conversion is held and cancelled, another frame is loaded, and then the held conversion is released.
+    """
     cancelled_frame = DataFrame({"stale": [99]})
     replacement_frame = DataFrame({"current": [42]})
     cancelled_complete = Event()

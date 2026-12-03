@@ -78,7 +78,12 @@ def show_error_dialog() -> Iterator[Mock]:
 
 
 def test_the_window_hides_the_keyboard_focus_ring() -> None:
-    """A fully transparent focus color tells Pysual to skip the keyboard ring, including on the app theme."""
+    """The window's theme has a fully transparent focus color, so no keyboard ring is drawn.
+
+    Case: a theme assigned before ``build`` brings back the focus ring.
+    Affects: gui.dataset_window.DatasetWindow.build, gui.dataset_window._without_focus_ring
+    How: the ``modern_dark`` theme is set and the window is built.
+    """
     window = DatasetWindow()
     window.theme = get_theme("modern_dark")
     window.build()
@@ -86,7 +91,12 @@ def test_the_window_hides_the_keyboard_focus_ring() -> None:
 
 
 def test_dialog_extensions_follow_the_import_module() -> None:
-    """The file dialog offers every extension the reader accepts, including those required by US-14."""
+    """The file dialog offers every extension the readers accept, including .csv, .xlsx, .xls, .sqlite and .db.
+
+    Case: a new reader extension is not offered by the dialog, or a required one is missing.
+    Affects: core.io.readers.SUPPORTED_EXTENSIONS
+    How: the dialog extensions are compared with those of the three file checks and the required list.
+    """
     assert SUPPORTED_EXTENSIONS == (
         *CSVFileCheck.extensions,
         *ExcelFileCheck.extensions,
@@ -98,9 +108,11 @@ def test_dialog_extensions_follow_the_import_module() -> None:
 
 @pytest.mark.parametrize("fixture_name", ["example_csv", "example_xlsx", "example_sqlite"])
 def test_show_dataset_displays_the_file(request: pytest.FixtureRequest, tmp_path: Path, fixture_name: str, show_error_dialog: Mock) -> None:
-    """A valid file shows its absolute path and every cell, including accents and ñ.
+    """A valid file shows its absolute path and every cell, with numbers right-aligned.
 
-    Age stays a number, so the grid aligns that column to the right.
+    Case: a format is shown with the wrong cells, the path is relative, or ages are shown as text.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset, gui.controls.panda_grid.PandaGrid
+    How: the example CSV, xlsx and SQLite copied to ``carpeta con espacios/cañón.<ext>``.
     """
     source = request.getfixturevalue(fixture_name)
     path = tmp_path / "carpeta con espacios" / f"cañón{source.suffix}"
@@ -124,7 +136,12 @@ def test_show_dataset_displays_the_file(request: pytest.FixtureRequest, tmp_path
 
 
 def test_columns_are_listed_in_the_dataset_step_once_a_file_loads(example_csv: Path, show_error_dialog: Mock) -> None:
-    """Loading fills the column picker. The split stays locked until those columns are confirmed."""
+    """Loading a file lists its columns in the dataset step, and the split stays locked until they are confirmed.
+
+    Case: the column picker is not filled, or the split can be opened before the columns are confirmed.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset, gui.steps.columns_step
+    How: the example CSV loaded in a fresh window.
+    """
     window = _window()
     assert not window.wizard.can_select(1)
     assert not window.advance.enabled
@@ -137,7 +154,12 @@ def test_columns_are_listed_in_the_dataset_step_once_a_file_loads(example_csv: P
 
 
 def test_failed_first_load_keeps_later_steps_locked(tmp_path: Path, show_error_dialog: Mock) -> None:
-    """A failed first load retains the empty dataset step and its live guidance."""
+    """A failed first load shows an error and keeps the window on an empty dataset step.
+
+    Case: a failed load unlocks the next steps without data.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset
+    How: a missing CSV loaded in a fresh window.
+    """
     window = _window()
 
     asyncio.run(window.show_dataset(tmp_path / "missing.csv"))
@@ -149,7 +171,12 @@ def test_failed_first_load_keeps_later_steps_locked(tmp_path: Path, show_error_d
 
 
 def test_failed_load_keeps_the_previous_dataset(example_csv: Path, tmp_path: Path, show_error_dialog: Mock) -> None:
-    """A damaged file shows the reader's message and leaves the path, the table, and ``dataset`` in place."""
+    """A damaged file shows the reader's message and keeps the previous path, table and dataset.
+
+    Case: the failed load clears the loaded data, or shows a generic message instead of the reader's.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset
+    How: the example CSV is loaded, then a PNG renamed to .csv.
+    """
     window = _window()
     asyncio.run(window.show_dataset(example_csv))
     previous = window.dataset
@@ -173,7 +200,12 @@ def test_failed_load_keeps_the_previous_dataset(example_csv: Path, tmp_path: Pat
 def test_show_dataset_accepts_a_relative_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, example_csv: Path, show_error_dialog: Mock
 ) -> None:
-    """A relative path is read from the working directory and shown as an absolute path."""
+    """A relative path is read from the working directory and shown as absolute.
+
+    Case: the path is shown as given, so the user cannot tell which file was loaded.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset
+    How: ``ejemplo.csv`` loaded after changing the working directory to ``tmp_path``.
+    """
     monkeypatch.chdir(tmp_path)
     path = Path("ejemplo.csv")
     path.write_bytes(example_csv.read_bytes())
@@ -187,7 +219,12 @@ def test_show_dataset_accepts_a_relative_path(
 
 
 def test_new_dataset_replaces_the_table_after_an_error(example_csv: Path, tmp_path: Path, show_error_dialog: Mock) -> None:
-    """A successful reload updates the schema, path, and raw frame after a failed load."""
+    """After a failed load, a valid file replaces the schema, path and dataset.
+
+    Case: the failed load leaves an error state that blocks or corrupts the next load.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset
+    How: the example CSV, then a missing file, then a one-column CSV.
+    """
     window = _window()
     asyncio.run(window.show_dataset(example_csv))
     missing = tmp_path / "missing.csv"
@@ -209,7 +246,12 @@ def test_new_dataset_replaces_the_table_after_an_error(example_csv: Path, tmp_pa
 
 
 def test_grid_validation_error_preserves_the_previous_dataset(example_csv: Path, tmp_path: Path, show_error_dialog: Mock) -> None:
-    """A readable file whose cell exceeds the grid limit leaves all previously loaded data intact."""
+    """A readable file the grid cannot show is reported and keeps the previous data.
+
+    Case: the dataset is replaced before the grid accepts it, so the table and the data disagree.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset
+    How: the example CSV, then a CSV with a cell of 4097 characters.
+    """
     window = _window()
     asyncio.run(window.show_dataset(example_csv))
     previous = window.dataset
@@ -230,7 +272,12 @@ def test_grid_validation_error_preserves_the_previous_dataset(example_csv: Path,
 
 
 def test_filesystem_error_is_reported_without_losing_data(example_csv: Path, monkeypatch: pytest.MonkeyPatch, show_error_dialog: Mock) -> None:
-    """An I/O failure during a read is shown without discarding the previous successful load."""
+    """An I/O error while reading is reported and keeps the previous data.
+
+    Case: an ``OSError`` escapes the handler or clears the table.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset
+    How: the example CSV is loaded, then the reader is simulated to raise ``OSError``.
+    """
     window = _window()
     asyncio.run(window.show_dataset(example_csv))
     previous = window.dataset
@@ -249,7 +296,12 @@ def test_filesystem_error_is_reported_without_losing_data(example_csv: Path, mon
 
 
 def test_cancelled_dialog_preserves_the_entire_state(example_csv: Path, monkeypatch: pytest.MonkeyPatch, show_error_dialog: Mock) -> None:
-    """Cancelling does not read a file, present an error, or change the displayed data."""
+    """Cancelling the file dialog reads nothing, shows no error and keeps the data.
+
+    Case: a cancelled dialog is treated as an empty path and reported as an error.
+    Affects: gui.dataset_window.DatasetWindow.dataset_step_on_browse
+    How: the example CSV is loaded and the dialog is simulated to return nothing.
+    """
     window = _window()
     asyncio.run(window.show_dataset(example_csv))
     previous = window.dataset
@@ -271,7 +323,12 @@ def test_cancelled_dialog_preserves_the_entire_state(example_csv: Path, monkeypa
 
 
 def test_dialog_selection_loads_the_chosen_file(example_csv: Path, monkeypatch: pytest.MonkeyPatch, show_error_dialog: Mock) -> None:
-    """The button handler loads the selected path using the real importer and PandaGrid."""
+    """The browse button loads the file chosen in the dialog.
+
+    Case: the chosen path is not passed to the loader.
+    Affects: gui.dataset_window.DatasetWindow.dataset_step_on_browse
+    How: the dialog is simulated to return the example CSV.
+    """
     window = _window()
     monkeypatch.setattr(DatasetWindow, "choose_path", AsyncMock(return_value=example_csv))
 
@@ -294,7 +351,12 @@ def test_dialog_selection_loads_the_chosen_file(example_csv: Path, monkeypatch: 
 def test_dialog_error_preserves_data_and_allows_another_browse(
     example_csv: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, show_error_dialog: Mock, error: Exception
 ) -> None:
-    """A rejected selection reports its error without reading, then a later valid browse succeeds."""
+    """A file dialog error is reported without reading, and a later browse loads normally.
+
+    Case: the dialog error escapes the handler, or leaves the browse button unusable.
+    Affects: gui.dataset_window.DatasetWindow.dataset_step_on_browse
+    How: the dialog is simulated to raise ``CapabilityError``, ``OSError`` or ``ValueError``, then to return a valid CSV.
+    """
     window = _window()
     asyncio.run(window.show_dataset(example_csv))
     previous = window.dataset
@@ -331,7 +393,12 @@ def test_dialog_error_preserves_data_and_allows_another_browse(
 def test_unsupported_path_returned_by_dialog_is_reported(
     example_csv: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, show_error_dialog: Mock
 ) -> None:
-    """An unsupported Markdown path returned by the chooser is still rejected by the importer."""
+    """A file with an unsupported extension returned by the dialog is rejected with the reader's message.
+
+    Case: the window trusts the dialog filter and tries to read a Markdown file as data.
+    Affects: gui.dataset_window.DatasetWindow.dataset_step_on_browse, gui.dataset_window.DatasetWindow.show_dataset
+    How: the dialog is simulated to return ``notes.md``.
+    """
     window = _window()
     asyncio.run(window.show_dataset(example_csv))
     previous = window.dataset
@@ -354,7 +421,12 @@ def test_unsupported_path_returned_by_dialog_is_reported(
 def test_closed_window_during_dialog_preserves_data_without_an_error(
     example_csv: Path, monkeypatch: pytest.MonkeyPatch, show_error_dialog: Mock
 ) -> None:
-    """A chooser interrupted by window teardown neither reads a file nor presents another dialog."""
+    """A dialog interrupted by closing the window reads nothing and shows no error.
+
+    Case: a ``LifecycleError`` during teardown opens an error dialog on a closing window.
+    Affects: gui.dataset_window.DatasetWindow.dataset_step_on_browse
+    How: the dialog is simulated to raise ``LifecycleError``.
+    """
     window = _window()
     asyncio.run(window.show_dataset(example_csv))
     previous = window.dataset
@@ -382,7 +454,12 @@ def test_pending_load_keeps_controls_responsive_and_ignores_overlaps(
     read_error: OSError | None,
     spinner_activity: _SpinnerActivity,
 ) -> None:
-    """A blocked reader leaves the UI usable, advertises loading, and restores controls on success or failure."""
+    """During a load the window stays responsive, shows the spinner, ignores a second load, and recovers on success or failure.
+
+    Case: the read blocks the UI, a second load starts in parallel, or the controls stay disabled after an error.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset, gui.dataset_window.DatasetWindow._busy
+    How: the read is held by an event while the UI is changed and another load is requested; then it succeeds or raises ``OSError``.
+    """
     window = _window()
     asyncio.run(window.show_dataset(example_csv))
     previous = window.dataset
@@ -462,7 +539,12 @@ def test_cancelled_load_restores_controls_and_cannot_commit_late_results(
     show_error_dialog: Mock,
     spinner_activity: _SpinnerActivity,
 ) -> None:
-    """Cancelling the await discards the worker's eventual result and permits a subsequent load."""
+    """Cancelling a load restores the controls, and its late result never replaces a newer dataset.
+
+    Case: the cancelled worker's result is committed after a newer load, or the spinner keeps running.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset, gui.dataset_window.DatasetWindow._busy
+    How: a held read is cancelled, another file is loaded, and the held read is released.
+    """
     cancelled_path = tmp_path / "cancelled.csv"
     replacement_path = tmp_path / "replacement.csv"
     cancelled_complete = Event()
@@ -470,7 +552,7 @@ def test_cancelled_load_restores_controls_and_cannot_commit_late_results(
     class _ObservedWindow(DatasetWindow):
         """Signal completion on the UI owner, after the real loader has cleaned up."""
 
-        async def show_dataset(self, path: str | Path) -> None:
+        async def show_dataset(self, path: str | Path | None = None) -> None:
             """Delegate loading and expose when the cancelled UI invocation actually finishes."""
             try:
                 await super().show_dataset(path)
@@ -543,7 +625,12 @@ def test_cancelled_load_restores_controls_and_cannot_commit_late_results(
 def test_spinner_advances_during_reading_and_conversion_and_restarts_for_next_load(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, show_error_dialog: Mock, spinner_activity: _SpinnerActivity
 ) -> None:
-    """The real ring advances during both worker stages and each completed load stops its animation."""
+    """The spinner moves during both the read and the grid conversion, and stops after each load.
+
+    Case: the spinner freezes during the conversion, or keeps running after the load ends.
+    Affects: gui.dataset_window.DatasetWindow._busy, gui.controls.loading_spinner.LoadingSpinner
+    How: two loads in a row, each with the read and the conversion held by events.
+    """
     window = _window()
     frame = DataFrame({"score": [1.5]})
     read_started, release_read, read_finished = Event(), Event(), Event()

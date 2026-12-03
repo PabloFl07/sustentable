@@ -20,6 +20,7 @@ def focus_button() -> Iterator[Mock]:
 
 
 def _presentation(result: object) -> Mock:
+    """A simulated modal presentation that finishes with ``result``."""
     presentation = Mock()
 
     async def wait_async() -> Outcome:
@@ -31,7 +32,12 @@ def _presentation(result: object) -> Mock:
 
 @pytest.mark.parametrize(("result", "expected"), [(True, True), (False, False), (None, False)])
 def test_ask_returns_true_only_when_confirmed(focus_button: Mock, result: object, expected: bool) -> None:
-    """Confirming returns True; cancelling or closing the window with its close button returns False."""
+    """``ask`` returns True only when the user confirms; cancelling or closing the window returns False.
+
+    Case: closing the window with its close button (result None) is taken as a confirmation and discards work.
+    Affects: gui.controls.confirm_dialog.ConfirmDialog.ask
+    How: the modal presentation is simulated to finish with True, False and None; title, texts and focus are checked.
+    """
     owner = App(width=960, height=640)
     owner.dialog = ConfirmDialog()
     dialog = owner.dialog
@@ -45,7 +51,12 @@ def test_ask_returns_true_only_when_confirmed(focus_button: Mock, result: object
 
 
 def test_buttons_close_with_their_answer() -> None:
-    """Each button closes the dialog with the answer it stands for."""
+    """The confirm button closes the dialog with True and the cancel button with False.
+
+    Case: the handlers are swapped, so cancelling confirms.
+    Affects: gui.controls.confirm_dialog.ConfirmDialog.confirm_on_click, gui.controls.confirm_dialog.ConfirmDialog.cancel_on_click
+    How: a click on each button, with ``SubWindow.close`` simulated.
+    """
     dialog = ConfirmDialog()
     with patch.object(SubWindow, "close", autospec=True) as close:
         dialog.confirm_on_click(ClickEvent(source=dialog.confirm))
@@ -54,6 +65,11 @@ def test_buttons_close_with_their_answer() -> None:
 
 
 def test_ask_requires_an_owner() -> None:
-    """A detached dialog cannot be shown modally."""
+    """A dialog without an owner raises ``LifecycleError`` when asked to show itself.
+
+    Case: the dialog is shown without a parent window, so it is not modal.
+    Affects: gui.controls.confirm_dialog.ConfirmDialog.ask
+    How: ``ask`` on a detached dialog.
+    """
     with pytest.raises(LifecycleError):
         asyncio.run(ConfirmDialog().ask("Continue?"))

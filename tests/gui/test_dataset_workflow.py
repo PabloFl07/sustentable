@@ -1,4 +1,7 @@
-"""Exercise real stepper events and confirmed data without requiring a display server."""
+"""Tests for the guided workflow: columns, split, preprocessing, model, saving and predictions.
+
+The window uses Pysual's real event dispatcher without a display; file and message dialogs are simulated.
+"""
 
 import asyncio
 import json
@@ -76,11 +79,8 @@ def window() -> Iterator[WorkflowWindow]:
 
 
 def _load(path: Path) -> dict[str, object]:
-    onnx_model = onnx.load(path)
-
-    # Recuperar metadatos
-    metadata = {prop.key: json.loads(prop.value) for prop in onnx_model.metadata_props}
-    return metadata
+    """Every metadata entry of a saved model, decoded."""
+    return {prop.key: json.loads(prop.value) for prop in onnx.load(path).metadata_props}
 
 
 @pytest.fixture
@@ -92,6 +92,7 @@ def dataset_path(tmp_path: Path) -> Path:
 
 
 async def _confirmed_split(window: WorkflowWindow, path: Path) -> None:
+    """Load ``path``, confirm the first column as input and the third as output, confirm the default split and open the preprocessing step."""
     await window.show_dataset(path)
     await window.choose_columns()
     await window.press_continue()
@@ -100,7 +101,13 @@ async def _confirmed_split(window: WorkflowWindow, path: Path) -> None:
 
 
 def test_guidance_confirmation_optional_steps_and_shared_preview(window: WorkflowWindow, dataset_path: Path) -> None:
-    """Required confirmations gate navigation, optional placeholders can be skipped, and the raw grid persists."""
+    """Each step must be confirmed before the next opens, prediction needs a model, and the raw table stays visible throughout.
+
+    Case: a later step can be opened before the previous one is confirmed, or the table is replaced while moving between steps.
+    Affects: gui.dataset_window.DatasetWindow.advance_on_click, gui.dataset_window.DatasetWindow.back_on_click,
+        gui.dataset_window.DatasetWindow._refresh
+    How: a 10-row CSV is taken through every step, trying to jump ahead at each one.
+    """
 
     async def exercise() -> None:
         assert window.wizard.orientation == "horizontal" and window.wizard.linear
@@ -143,7 +150,12 @@ def test_guidance_confirmation_optional_steps_and_shared_preview(window: Workflo
 
 
 def test_back_preserves_results_and_column_edits_invalidate_dependents(window: WorkflowWindow, dataset_path: Path) -> None:
-    """Returning is harmless; changing X/Y invalidates the confirmed selection and both subsets."""
+    """Going back keeps the results, but changing the columns discards the confirmed selection and both subsets.
+
+    Case: going back clears the split, or a column change keeps subsets built for the old columns.
+    Affects: gui.dataset_window.DatasetWindow.columns_step_on_edited, gui.dataset_window.DatasetWindow._clear_selection
+    How: after a confirmed split, the user goes back to the dataset step and adds a second input.
+    """
 
     async def exercise() -> None:
         await _confirmed_split(window, dataset_path)
@@ -167,7 +179,12 @@ def test_back_preserves_results_and_column_edits_invalidate_dependents(window: W
 def test_split_edits_clear_results_and_empty_subsets_block_confirmation(
     window: WorkflowWindow, dataset_path: Path, invalid_percentage: int
 ) -> None:
-    """Live guidance catches unusable splits and confirmed subsets always match the latest percentage."""
+    """Changing the split percentage discards the subsets, and a percentage that empties a subset cannot be confirmed.
+
+    Case: subsets of the old percentage are kept, or a split with an empty subset is accepted.
+    Affects: gui.dataset_window.DatasetWindow.split_step_on_edited, gui.steps.split_step
+    How: after a confirmed split, the test percentage is set to 0, 99 or 100 and then to 40.
+    """
 
     async def exercise() -> None:
         await _confirmed_split(window, dataset_path)
@@ -191,7 +208,13 @@ def test_split_edits_clear_results_and_empty_subsets_block_confirmation(
 def test_replacement_resets_workflow_but_failed_load_keeps_confirmed_results(
     window: WorkflowWindow, dataset_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a successful import clears the choices, split, model and workflow position; the unsaved model is confirmed first."""
+    """Only a successful new dataset clears the selection, split and model; a failed one keeps them.
+
+    Case: a failed load discards the confirmed work, or a successful one keeps results of the old dataset.
+    Affects: gui.dataset_window.DatasetWindow.show_dataset, gui.dataset_window.DatasetWindow._discard_dataset,
+        gui.dataset_window.DatasetWindow._may_discard_model
+    How: after creating a model, a missing file and then a valid CSV are loaded, accepting the discard confirmation.
+    """
     errors, confirm = Mock(), AsyncMock(return_value=True)
     monkeypatch.setattr(ErrorDialog, "show_error", errors)
     monkeypatch.setattr(ConfirmDialog, "ask", confirm)
@@ -219,7 +242,12 @@ def test_replacement_resets_workflow_but_failed_load_keeps_confirmed_results(
 
 
 def test_output_exclusion_and_duplicate_labels_remain_supported(window: WorkflowWindow) -> None:
-    """Column positions still get distinct labels and the selected Y cannot also be an X."""
+    """Repeated column names get distinct labels, and the column chosen as output cannot also be an input.
+
+    Case: two columns with the same name are confused, or the output stays selected as an input.
+    Affects: gui.steps.columns_step
+    How: columns ``value``, ``value`` and ``42``; the second is chosen as output after checking the first two as inputs.
+    """
 
     async def exercise() -> None:
         window.columns_step.load_columns(["value", "value", 42])
@@ -237,7 +265,12 @@ def test_output_exclusion_and_duplicate_labels_remain_supported(window: Workflow
 def test_slider_preview_does_not_shuffle_and_confirmation_runs_in_worker(
     window: WorkflowWindow, dataset_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Dragging only previews counts; confirmation splits once outside the UI thread."""
+    """Moving the slider only updates the counts; the split runs once, on confirmation, outside the UI thread.
+
+    Case: every slider move shuffles the dataset, freezing the UI with large files.
+    Affects: gui.steps.split_step, gui.dataset_window.DatasetWindow.advance_on_click
+    How: the slider is moved through every value from 1 to 99 and then confirmed at 40.
+    """
     split = split_step.split_dataset
     sampling_threads = []
 
@@ -270,7 +303,12 @@ def test_slider_preview_does_not_shuffle_and_confirmation_runs_in_worker(
 def test_selected_seed_drives_the_split_is_shown_and_editing_it_clears_the_subsets(
     window: WorkflowWindow, dataset_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The split uses the chosen seed, the confirmation reports it, and a new seed discards the old subsets."""
+    """The split uses the chosen seed, the confirmation shows it, and a new seed discards the old subsets.
+
+    Case: the seed field is ignored, or changing it keeps subsets made with the previous seed.
+    Affects: gui.steps.split_step, gui.dataset_window.DatasetWindow.split_step_on_edited
+    How: a split with the default seed, then with seed 7, compared with ``split_dataset`` called directly.
+    """
     split = split_step.split_dataset
     seeds = []
 
@@ -300,7 +338,12 @@ def test_selected_seed_drives_the_split_is_shown_and_editing_it_clears_the_subse
 def test_browse_uses_the_step_handler_and_window_request_handler(
     window: WorkflowWindow, dataset_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The button stays owned by the step, and its semantic request reaches the window automatically."""
+    """The dataset step's button reaches the window's handler and loads the chosen file.
+
+    Case: the step's request is not connected to the window, so the button does nothing.
+    Affects: gui.steps.dataset_step, gui.dataset_window.DatasetWindow.dataset_step_on_browse
+    How: a click on the browse button with the file dialog simulated to return a 10-row CSV.
+    """
     chooser = AsyncMock(return_value=dataset_path)
     monkeypatch.setattr(DatasetWindow, "choose_path", chooser)
 
@@ -319,7 +362,12 @@ def test_browse_uses_the_step_handler_and_window_request_handler(
 def test_pending_split_stays_responsive_ignores_duplicate_clicks_and_recovers(
     window: WorkflowWindow, dataset_path: Path, monkeypatch: pytest.MonkeyPatch, fail: bool
 ) -> None:
-    """A slow or failed split never blocks UI updates or accepts a second confirmation."""
+    """A slow or failed split never blocks the UI or accepts a second confirmation, and the user can continue afterwards.
+
+    Case: the split blocks the UI, a double click splits twice, or the controls stay disabled after an error.
+    Affects: gui.dataset_window.DatasetWindow.advance_on_click, gui.dataset_window.DatasetWindow._busy
+    How: the split is held by an event while Continue is clicked again; then it succeeds or raises ``ValueError``.
+    """
     started, release, finished = ThreadEvent(), ThreadEvent(), ThreadEvent()
     split = split_step.split_dataset
     calls = []
@@ -380,7 +428,12 @@ def test_pending_split_stays_responsive_ignores_duplicate_clicks_and_recovers(
 def test_cancelled_split_discards_late_results_and_allows_retry(
     window: WorkflowWindow, dataset_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Cancelling restores navigation, and an abandoned worker cannot overwrite the next confirmed split."""
+    """Cancelling a split restores navigation, and its late result never replaces a newer split.
+
+    Case: the cancelled worker's subsets are committed after a newer split.
+    Affects: gui.dataset_window.DatasetWindow.advance_on_click, gui.dataset_window.DatasetWindow._busy
+    How: a held split is cancelled, a split at 40 % is confirmed, and the held split is released.
+    """
     started, release, finished = ThreadEvent(), ThreadEvent(), ThreadEvent()
     split = split_step.split_dataset
 
@@ -434,6 +487,7 @@ def missing_path(tmp_path: Path) -> Path:
 
 
 async def _apply(window: WorkflowWindow, strategy: NanStrategy, constant: str = "") -> None:
+    """Choose ``strategy`` and ``constant`` in the preprocessing step and click its apply button."""
     window.preprocess_step.strategy.selected_index = list(STRATEGY_LABELS).index(strategy)
     window.preprocess_step.constant.text = constant
     await window.settle()
@@ -442,7 +496,12 @@ async def _apply(window: WorkflowWindow, strategy: NanStrategy, constant: str = 
 
 
 def test_missing_values_block_the_model_until_preprocessing_is_applied(window: WorkflowWindow, missing_path: Path) -> None:
-    """Missing values are reported per subset, and each strategy must be applied before continuing."""
+    """Missing values are counted per subset, and a treatment must be applied before continuing to the model.
+
+    Case: the model step opens with missing values, or applying a treatment modifies the split itself.
+    Affects: gui.dataset_window.DatasetWindow.preprocess_step_on_apply, gui.steps.preprocess_step
+    How: a CSV with 3 missing inputs; MEAN, DELETE and CONSTANT -1 are applied in turn.
+    """
 
     async def exercise() -> None:
         await _confirmed_split(window, missing_path)
@@ -478,7 +537,12 @@ def test_missing_values_block_the_model_until_preprocessing_is_applied(window: W
 
 
 def test_preprocessing_errors_keep_the_step_retryable(window: WorkflowWindow, missing_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A non-numeric constant shows an error without applying anything, and the user can retry."""
+    """A non-numeric constant shows an error without applying anything, and a valid one can be applied after.
+
+    Case: the error leaves partial data applied, or the step stays blocked.
+    Affects: gui.dataset_window.DatasetWindow.preprocess_step_on_apply
+    How: CONSTANT with ``abc`` and then with ``0``.
+    """
     errors = Mock()
     monkeypatch.setattr(ErrorDialog, "show_error", errors)
 
@@ -495,7 +559,13 @@ def test_preprocessing_errors_keep_the_step_retryable(window: WorkflowWindow, mi
 
 
 def test_split_and_column_changes_require_preprocessing_again(window: WorkflowWindow, missing_path: Path) -> None:
-    """Repeating the split or changing the columns discards the applied preprocessing."""
+    """Repeating the split or changing the columns discards the applied preprocessing.
+
+    Case: preprocessing made for the old subsets or columns is reused.
+    Affects: gui.dataset_window.DatasetWindow.split_step_on_edited, gui.dataset_window.DatasetWindow.columns_step_on_edited,
+        gui.dataset_window.DatasetWindow._clear_split
+    How: MEDIAN is applied, the split percentage is changed, MEDIAN is applied again and then the columns are changed.
+    """
 
     async def exercise() -> None:
         await _confirmed_split(window, missing_path)
@@ -517,7 +587,13 @@ def test_split_and_column_changes_require_preprocessing_again(window: WorkflowWi
 
 
 def test_applied_preprocessing_reloads_the_preview_and_the_counters(window: WorkflowWindow, missing_path: Path) -> None:
-    """The table and counters show the processed subsets, and return to the dataset when the result is discarded."""
+    """After applying a treatment the table and counters show the processed subsets, and return to the raw data when it is discarded.
+
+    Case: the table keeps showing the raw data after the treatment, or the processed data after it is discarded.
+    Affects: gui.dataset_window.DatasetWindow.preprocess_step_on_apply, gui.dataset_window.DatasetWindow._show_raw_preview,
+        gui.steps.preprocess_step
+    How: DELETE, then MEAN, then a change of strategy, then MEDIAN followed by a change of columns.
+    """
 
     async def exercise() -> None:
         await _confirmed_split(window, missing_path)
@@ -554,7 +630,12 @@ def test_applied_preprocessing_reloads_the_preview_and_the_counters(window: Work
 
 
 def test_failed_preprocessing_restores_the_dataset_preview(window: WorkflowWindow, missing_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An error after a successful apply discards it and shows the loaded dataset again."""
+    """An error after a successful treatment discards it and shows the raw dataset again.
+
+    Case: the table keeps the rows of the previous treatment after a failed one.
+    Affects: gui.dataset_window.DatasetWindow.preprocess_step_on_apply, gui.dataset_window.DatasetWindow._show_raw_preview
+    How: DELETE is applied, then CONSTANT with ``abc``.
+    """
     monkeypatch.setattr(ErrorDialog, "show_error", Mock())
 
     async def exercise() -> None:
@@ -595,7 +676,12 @@ async def _open_model_step(window: WorkflowWindow, path: Path, inputs: tuple[int
 
 
 def test_create_model_needs_confirmed_columns_split_and_no_missing_values(window: WorkflowWindow, missing_path: Path) -> None:
-    """The button explains each missing prerequisite and is only enabled once all of them are met."""
+    """The create button explains each missing prerequisite and is only enabled once all are met; a new treatment discards the model.
+
+    Case: a model is created from unconfirmed data or with missing values, or survives a change of treatment.
+    Affects: gui.dataset_window.DatasetWindow.model_step_on_create_model, gui.dataset_window.DatasetWindow._model_prerequisite
+    How: the button is checked at each step of a CSV with missing values; MEAN is applied, the model created, and DELETE applied.
+    """
 
     async def exercise() -> None:
         step, button = window.model_step, window.model_step.create_button
@@ -627,7 +713,12 @@ def test_create_model_needs_confirmed_columns_split_and_no_missing_values(window
 
 
 def test_simple_model_shows_its_formula_metrics_and_fit(window: WorkflowWindow, dataset_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The model is trained in a worker with the confirmed subsets, and the fit chart replaces the table on its step."""
+    """A simple model is trained in a worker on the confirmed subsets and shows its formula, metrics and fit chart.
+
+    Case: the model is trained on the UI thread or on the raw data, or the chart does not replace the table on the model step.
+    Affects: gui.dataset_window.DatasetWindow.model_step_on_create_model, gui.dataset_window.DatasetWindow._show_fit, gui.steps.model_step
+    How: a CSV on energy = area + 20 with input area; the chart and notice are checked and steps are changed.
+    """
     calls = []
     create = dataset_window.create_model
 
@@ -684,7 +775,13 @@ def test_simple_model_shows_its_formula_metrics_and_fit(window: WorkflowWindow, 
 
 
 def test_new_model_replaces_the_previous_one_and_data_changes_discard_it(window: WorkflowWindow, model_path: Path) -> None:
-    """Creating the model again replaces the results; changing the columns or the split clears them."""
+    """Creating the model again replaces it; changing the columns or the split clears it and its chart.
+
+    Case: an old model or chart stays after the data it was trained on changes.
+    Affects: gui.dataset_window.DatasetWindow.model_step_on_create_model, gui.dataset_window.DatasetWindow._clear_model,
+        gui.dataset_window.DatasetWindow._show_fit
+    How: a simple model is created twice, the columns are changed to two inputs, a 3D model is created and the split is changed.
+    """
 
     async def exercise() -> None:
         await _open_model_step(window, model_path, (0,))
@@ -730,7 +827,12 @@ def test_new_model_replaces_the_previous_one_and_data_changes_discard_it(window:
 def test_model_errors_are_reported_and_the_window_keeps_working(
     window: WorkflowWindow, model_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A text input or a failed fit shows an explanatory error, keeps any previous model and allows a retry."""
+    """A text input or a failed fit shows an error, keeps any previous model, and allows another try.
+
+    Case: a training error escapes the handler, clears the previous model, or leaves the window disabled.
+    Affects: gui.dataset_window.DatasetWindow.model_step_on_create_model
+    How: a text column as input; then a valid model and a fit simulated to raise ``ValueError``.
+    """
     errors = Mock()
     monkeypatch.setattr(ErrorDialog, "show_error", errors)
 
@@ -783,13 +885,19 @@ def dialogs(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock, AsyncMock]:
 
 
 async def _save(window: WorkflowWindow) -> None:
+    """Click the model step's save button and wait for its handlers."""
     button = window.model_step.save_button
     button.click.emit(ClickEvent(source=button))
     await window.settle()
 
 
 def test_save_button_is_only_enabled_while_a_model_is_shown(window: WorkflowWindow, model_path: Path) -> None:
-    """There is nothing to save before the model is created or after its data changes."""
+    """The save button is only enabled while a model is shown.
+
+    Case: the user can save before creating a model, or after its data changed.
+    Affects: gui.steps.model_step, gui.dataset_window.DatasetWindow._clear_model
+    How: the button is checked before the model, after creating it and after changing the split.
+    """
 
     async def exercise() -> None:
         button = window.model_step.save_button
@@ -809,7 +917,12 @@ def test_save_button_is_only_enabled_while_a_model_is_shown(window: WorkflowWind
 def test_saving_writes_the_model_and_reports_its_path(
     window: WorkflowWindow, model_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """The dialog proposes the ONNX extension, the model is saved in a worker and the path is shown."""
+    """Saving proposes an ONNX name, writes the model in a worker with the trimmed description, and shows the path.
+
+    Case: the model is saved on the UI thread, without its description or columns, or the user is not told where.
+    Affects: gui.dataset_window.DatasetWindow.model_step_on_save_model, gui.dataset_window.DatasetWindow._save_model
+    How: a two-input model saved as ``Modelos de energía ñ/consumo`` with a description surrounded by spaces.
+    """
     errors, notices, confirm = dialogs
     folder = tmp_path / "Modelos de energía ñ"
     folder.mkdir()
@@ -849,7 +962,12 @@ def test_saving_writes_the_model_and_reports_its_path(
 def test_empty_description_warns_but_does_not_prevent_saving(
     window: WorkflowWindow, model_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """Without a description the user is warned first, and can still save or go back to write one."""
+    """Without a description the user is warned first, and can still save or go back to write one.
+
+    Case: an empty description blocks saving, or is saved without warning.
+    Affects: gui.dataset_window.DatasetWindow._save_model
+    How: the warning is refused and then accepted.
+    """
     _, notices, confirm = dialogs
     chooser = AsyncMock(return_value=str(tmp_path / "modelo.onnx"))
     monkeypatch.setattr(DatasetWindow, "choose_path", chooser)
@@ -873,7 +991,12 @@ def test_empty_description_warns_but_does_not_prevent_saving(
 def test_cancelling_the_dialog_saves_nothing_and_shows_no_error(
     window: WorkflowWindow, model_path: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """Closing the save dialog without choosing a file is not an error."""
+    """Closing the save dialog without choosing a file saves nothing and shows no message.
+
+    Case: a cancelled dialog is reported as an error or saved to an empty path.
+    Affects: gui.dataset_window.DatasetWindow._save_model
+    How: the save dialog is simulated to return nothing.
+    """
     errors, notices, _ = dialogs
     monkeypatch.setattr(DatasetWindow, "choose_path", AsyncMock(return_value=None))
     export = Mock()
@@ -896,7 +1019,12 @@ def test_cancelling_the_dialog_saves_nothing_and_shows_no_error(
 def test_saving_does_not_confirm_a_separate_metadata_file(
     window: WorkflowWindow, model_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """Metadata is stored in the ONNX file, so saving does not ask to replace a second file."""
+    """Saving does not ask to replace a separate metadata file, because the metadata is inside the ONNX file.
+
+    Case: a leftover question about a second file blocks saving when the user refuses it.
+    Affects: gui.dataset_window.DatasetWindow._save_model
+    How: a model saved with every confirmation simulated to be refused.
+    """
     _, notices, confirm = dialogs
     model_file = tmp_path / "modelo.onnx"
     monkeypatch.setattr(DatasetWindow, "choose_path", AsyncMock(return_value=str(model_file)))
@@ -918,7 +1046,12 @@ def test_saving_does_not_confirm_a_separate_metadata_file(
 def test_save_errors_are_reported_and_the_user_can_retry(
     window: WorkflowWindow, model_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """A folder without permission shows a clear error, keeps the model and allows saving again."""
+    """A permission error is reported, the model is kept, and saving can be retried.
+
+    Case: a save error escapes the handler, discards the model, or leaves the save button disabled.
+    Affects: gui.dataset_window.DatasetWindow._save_model
+    How: the export is simulated to raise ``ModelExportError`` once and then works.
+    """
     errors, notices, _ = dialogs
     monkeypatch.setattr(DatasetWindow, "choose_path", AsyncMock(return_value=str(tmp_path / "modelo.onnx")))
     export = dataset_window.export_model
@@ -948,7 +1081,12 @@ def test_save_errors_are_reported_and_the_user_can_retry(
 def test_saved_model_tracks_description_changes_and_proposes_the_same_file_again(
     window: WorkflowWindow, model_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """A created model is unsaved until it is saved; editing its description makes it unsaved again until it is saved again."""
+    """A model is unsaved until saved, editing its description makes it unsaved again, and saving again proposes the same file.
+
+    Case: the unsaved state is not tracked, spaces around the description count as a change, or a new model keeps the old file.
+    Affects: gui.dataset_window.DatasetWindow._save_model, gui.dataset_window.DatasetWindow.model_step_on_edited, gui.steps.model_step
+    How: a model is created, saved, edited, saved again, given extra spaces, and created again.
+    """
     folder = tmp_path / "Modelos de energía ñ"
     folder.mkdir()
     model_file = folder / "consumo.onnx"
@@ -1006,7 +1144,12 @@ async def _predict(window: WorkflowWindow, **values: str) -> None:
 
 
 def test_prediction_step_is_disabled_until_a_model_exists(window: WorkflowWindow, model_path: Path) -> None:
-    """Without a model there are no fields and the button is disabled; the step cannot be reached either."""
+    """Without a model the prediction step has no fields, its button is disabled and it cannot be opened.
+
+    Case: the user can open the prediction step and predict without a model.
+    Affects: gui.steps.predict_step, gui.dataset_window.DatasetWindow.advance_on_click
+    How: the step is checked before and after creating a two-input model.
+    """
 
     async def exercise() -> None:
         step = window.predict_step
@@ -1024,7 +1167,12 @@ def test_prediction_step_is_disabled_until_a_model_exists(window: WorkflowWindow
 
 
 def test_prediction_with_the_created_model_shows_the_output_value(window: WorkflowWindow, model_path: Path) -> None:
-    """One labeled field per input; commas and points are accepted and the result uses the formula decimals."""
+    """The prediction step has one field per input and shows the output with the formula decimals, using comma or point.
+
+    Case: the fields are not those of the model, or one decimal separator gives a different result.
+    Affects: gui.steps.predict_step
+    How: model of energy = 2 area - 3 occupants + 50; area 10 and occupants 2,5, then 10.0 and 2.5.
+    """
 
     async def exercise() -> None:
         await _open_model_step(window, model_path, (0, 1))
@@ -1040,7 +1188,12 @@ def test_prediction_with_the_created_model_shows_the_output_value(window: Workfl
 
 
 def test_prediction_errors_name_the_fields_and_the_user_can_retry(window: WorkflowWindow, model_path: Path) -> None:
-    """Missing and non-numeric values are reported without breaking the window."""
+    """Missing and non-numeric values are reported by field, and a correct value then gives the prediction.
+
+    Case: an input error escapes the handler, leaves an old result shown, or blocks the step.
+    Affects: gui.steps.predict_step
+    How: occupants empty, then ``tres``, then 1.
+    """
 
     async def exercise() -> None:
         await _open_model_step(window, model_path, (0, 1))
@@ -1058,7 +1211,12 @@ def test_prediction_errors_name_the_fields_and_the_user_can_retry(window: Workfl
 
 
 def test_new_or_discarded_models_regenerate_the_fields_and_clear_the_result(window: WorkflowWindow, model_path: Path) -> None:
-    """Fields follow the inputs of the current model, and a previous prediction is never left behind."""
+    """The fields follow the current model's inputs, and a previous prediction is never left shown.
+
+    Case: fields of the old model remain, or the old result is shown for the new model.
+    Affects: gui.steps.predict_step, gui.dataset_window.DatasetWindow._clear_model
+    How: a prediction with two inputs, a change to one input, a new model, a prediction and another new model.
+    """
 
     async def exercise() -> None:
         await _open_model_step(window, model_path, (0, 1))

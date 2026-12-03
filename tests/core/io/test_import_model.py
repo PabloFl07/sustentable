@@ -76,7 +76,12 @@ def _assert_same_model(loaded: RegressionModel, original: RegressionModel) -> No
 
 @pytest.mark.parametrize("description", ["Predice el consumo según la temperatura y la humedad.", ""])
 def test_saved_model_is_loaded_with_all_its_information(tmp_path: Path, model: RegressionModel, description: str) -> None:
-    """Columns, coefficients, metrics and description, even an empty one, survive saving and loading."""
+    """A saved model is loaded with the same columns, parameters, metrics, predictions and description, even an empty one.
+
+    Case: a field is lost or altered between saving and loading, so the loaded model shows or predicts something else.
+    Affects: core.io.import_model.import_model, core.io.export_model.export_model
+    How: a model of two inputs saved with a description and with an empty one, then loaded and compared with the original.
+    """
     path = export_model(model, tmp_path / "modelo.onnx", description).model
 
     loaded = import_model(path)
@@ -88,7 +93,12 @@ def test_saved_model_is_loaded_with_all_its_information(tmp_path: Path, model: R
 
 
 def test_simple_model_with_an_undefined_metric_is_loaded(tmp_path: Path) -> None:
-    """R² over a single test row is saved as null and loaded back as undefined."""
+    """A test R² saved as ``null`` is loaded back as NaN, and the rest of the model is kept.
+
+    Case: ``null`` is rejected as an invalid metric, so models tested on one row cannot be loaded.
+    Affects: core.io.import_model.import_model
+    How: a simple model tested on a single row, saved and loaded.
+    """
     model = create_model(TRAIN, TEST.head(1), ["temperatura"], "consumo")
     loaded = import_model(export_model(model, tmp_path / "simple.onnx").model).model
 
@@ -99,7 +109,12 @@ def test_simple_model_with_an_undefined_metric_is_loaded(tmp_path: Path) -> None
 
 
 def test_numeric_column_labels_are_loaded_as_they_were_saved(tmp_path: Path) -> None:
-    """Labels that are numbers stay numbers, so the model still selects those columns of a frame."""
+    """Column labels that are numbers are loaded as numbers.
+
+    Case: labels come back as text, so the loaded model does not find its columns in a frame.
+    Affects: core.io.import_model.import_model
+    How: a model with input columns labelled 0 and 1, saved, loaded, and used to predict new rows.
+    """
     rename = {"temperatura": 0, "humedad": 1}
     model = create_model(TRAIN.rename(columns=rename), TEST.rename(columns=rename), [0, 1], "consumo")
     loaded = import_model(export_model(model, tmp_path / "numeric.onnx").model).model
@@ -109,7 +124,12 @@ def test_numeric_column_labels_are_loaded_as_they_were_saved(tmp_path: Path) -> 
 
 
 def test_model_saved_again_with_a_new_description_keeps_everything_else(saved: Path, model: RegressionModel) -> None:
-    """Only the description changes; the coefficients, columns, metrics and the rest of the metadata stay the same."""
+    """Loading a model and saving it with a new description only changes the description.
+
+    Case: re-exporting a loaded model changes its metrics, columns or parameters, or drops metadata.
+    Affects: core.io.import_model.import_model, core.io.export_model.export_model
+    How: the saved fixture is loaded, saved again over itself with a new description, and both metadata are compared.
+    """
     before = _metadata(saved)
     loaded = import_model(saved)
 
@@ -126,7 +146,12 @@ def test_model_saved_again_with_a_new_description_keeps_everything_else(saved: P
 
 
 def test_folder_with_spaces_accents_and_enye(tmp_path: Path, model: RegressionModel) -> None:
-    """Models are loaded from any folder, including names with spaces, accents and ñ."""
+    """Models are loaded from folders and names with spaces, accents and ñ.
+
+    Case: a non-ASCII path cannot be opened, or the reported path is encoded wrongly.
+    Affects: core.io.import_model.import_model
+    How: a model saved as ``Mis modelos de energía/Año 2026 – diseño/predicción del consumo.onnx`` and loaded.
+    """
     folder = tmp_path / "Mis modelos de energía" / "Año 2026 – diseño"
     folder.mkdir(parents=True)
     path = export_model(model, folder / "predicción del consumo.onnx", "Descripción con ñ.").model
@@ -138,7 +163,12 @@ def test_folder_with_spaces_accents_and_enye(tmp_path: Path, model: RegressionMo
 
 
 def test_relative_path_is_loaded_and_reported_as_absolute(tmp_path: Path, model: RegressionModel, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A path relative to the working directory is accepted, and the loaded model remembers the absolute one."""
+    """A path relative to the working directory is accepted, and the loaded model keeps the absolute path.
+
+    Case: the relative path is stored as given, so saving again later writes to a different folder.
+    Affects: core.io.import_model.import_model
+    How: ``modelo.onnx`` loaded after changing the working directory to ``tmp_path``.
+    """
     export_model(model, tmp_path / "modelo.onnx")
     monkeypatch.chdir(tmp_path)
 
@@ -210,22 +240,56 @@ def _truncated(tmp_path: Path, saved: Path) -> Path:
     ids=["missing", "folder", "empty", "text", "binary", "truncated"],
 )
 def test_unreadable_or_damaged_files_are_reported(tmp_path: Path, saved: Path, damage: Callable[[Path, Path], Path], message: str) -> None:
-    """Files that are not ONNX models give a controlled error instead of an exception from the libraries."""
+    """A file that is not an ONNX model gives a ``ModelImportError`` that names the file.
+
+    Case: a protobuf, onnx or OS exception reaches the interface instead of a clear message.
+    Affects: core.io.import_model.import_model
+    How: a missing path, a folder, an empty file, CSV text, PNG bytes and a model cut in half.
+    """
     assert message in _load_error(damage(tmp_path, saved))
 
 
-def test_onnx_model_not_saved_by_the_application_is_reported(tmp_path: Path, saved: Path) -> None:
-    """A valid ONNX model without this application's metadata has nothing to show."""
+def _without_metadata(saved: Path) -> Path:
+    """A valid ONNX model without any metadata."""
     onnx_model = onnx.load(saved)
     del onnx_model.metadata_props[:]
     onnx.save(onnx_model, saved)
-    assert "not saved by Sustentable" in _load_error(saved)
-    assert "not saved by Sustentable" in _load_error(_rewrite(saved, format="ONNX", model_type="RandomForest"))
+    return saved
+
+
+def _other_model_type(saved: Path) -> Path:
+    """A model whose metadata names a model type this application does not save."""
+    return _rewrite(saved, format="ONNX", model_type="RandomForest")
+
+
+@pytest.mark.parametrize("change", [_without_metadata, _other_model_type], ids=["no-metadata", "other-model-type"])
+def test_onnx_model_not_saved_by_the_application_is_reported(saved: Path, change: Callable[[Path], Path]) -> None:
+    """A valid ONNX model without this application's metadata is refused.
+
+    Case: an unrelated ONNX model is loaded with empty fields, or fails with a ``KeyError``.
+    Affects: core.io.import_model.import_model
+    How: the saved fixture without metadata, and with a model type other than linear regression.
+    """
+    assert "not saved by Sustentable" in _load_error(change(saved))
 
 
 def test_newer_format_version_is_reported(saved: Path) -> None:
-    """A file written with an incompatible version of the format is not misread."""
+    """A file written with a newer major version of the format is refused, naming the version.
+
+    Case: a file with an incompatible layout is misread instead of refused.
+    Affects: core.io.import_model.import_model
+    How: the saved fixture with version ``2.0``.
+    """
     assert "version 2.0" in _load_error(_rewrite(saved, version="2.0"))
+
+
+def test_older_minor_format_version_is_loaded(saved: Path) -> None:
+    """A file with another minor version of the same major format version is loaded.
+
+    Case: the version check compares the whole version, so compatible files are refused.
+    Affects: core.io.import_model.import_model
+    How: the saved fixture with version ``1.7``.
+    """
     assert import_model(_rewrite(saved, version="1.7")).description == "Predice el consumo."
 
 
@@ -244,7 +308,12 @@ def test_newer_format_version_is_reported(saved: Path) -> None:
     ],
 )
 def test_missing_information_is_reported(saved: Path, entries: dict[str, object], what: str) -> None:
-    """Each piece of information the interface needs must be in the file."""
+    """Each piece of information the interface needs is required, and its absence is named.
+
+    Case: a missing key raises ``KeyError``, or the model is loaded with a default value.
+    Affects: core.io.import_model.import_model
+    How: the saved fixture without each required entry or sub-entry.
+    """
     assert f"incomplete: it does not contain the {what}" in _load_error(_rewrite(saved, **entries))
 
 
@@ -271,29 +340,63 @@ def test_missing_information_is_reported(saved: Path, entries: dict[str, object]
     ],
 )
 def test_invalid_information_is_reported(saved: Path, entries: dict[str, object], what: str) -> None:
-    """Values of the wrong type or that no trained model could have are refused, not shown."""
+    """Values of the wrong type, or that no trained model could have, are refused and named.
+
+    Case: a damaged value is loaded and shown, or fails later while predicting.
+    Affects: core.io.import_model.import_model
+    How: the saved fixture with wrong types, wrong lengths, NaN, overflowing numbers, broken JSON and overlapping columns.
+    """
     assert f"damaged: it has an invalid value for the {what}" in _load_error(_rewrite(saved, **entries))
 
 
-def test_metadata_that_does_not_match_the_graph_is_reported(saved: Path, tmp_path: Path) -> None:
-    """Changed coefficients, or the metadata of a model with other inputs, do not describe the model in the file."""
-    metadata = _metadata(saved)
-    parameters = metadata["parameters"]
+def test_changed_coefficients_that_do_not_match_the_graph_are_reported(saved: Path) -> None:
+    """Metadata coefficients that differ from those of the ONNX graph are refused.
+
+    Case: the interface shows a formula that is not the one the model uses to predict.
+    Affects: core.io.import_model.import_model
+    How: the saved fixture with every coefficient of the metadata doubled.
+    """
+    parameters = _metadata(saved)["parameters"]
     doubled = {"coefficients": [2 * value for value in parameters["coefficients"]], "intercept": parameters["intercept"]}
+
     assert "does not match" in _load_error(_rewrite(saved, parameters=doubled))
 
+
+def test_metadata_of_a_model_with_other_inputs_is_reported(saved: Path, tmp_path: Path) -> None:
+    """Metadata of a model with other inputs than the graph is refused.
+
+    Case: a graph with one input is loaded with the metadata of a model with two, and fails when predicting.
+    Affects: core.io.import_model.import_model
+    How: a simple model whose metadata is replaced with that of the two-input fixture.
+    """
     simple = export_model(create_model(TRAIN, TEST, ["temperatura"], "consumo"), tmp_path / "simple.onnx").model
-    assert "does not match" in _load_error(_rewrite(simple, **metadata))
+
+    assert "does not match" in _load_error(_rewrite(simple, **_metadata(saved)))
 
 
-def test_large_and_unreadable_files_are_reported(saved: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A file too large to be a model is not read whole, and a file without read permission is reported."""
+def test_file_too_large_to_be_a_model_is_reported(saved: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file larger than the model size limit is refused before reading it whole.
+
+    Case: a large file is read into memory, freezing the application.
+    Affects: core.io.import_model.import_model
+    How: the size limit is set one byte below the size of the saved fixture.
+    """
     monkeypatch.setattr(import_module, "MAX_MODEL_BYTES", saved.stat().st_size - 1)
+
     assert "too large" in _load_error(saved)
-    monkeypatch.undo()
+
+
+def test_file_without_read_permission_is_reported(saved: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file that cannot be opened for lack of permission is reported.
+
+    Case: the ``PermissionError`` reaches the interface instead of a clear message.
+    Affects: core.io.import_model.import_model
+    How: ``Path.open`` is simulated to raise ``PermissionError`` for the saved fixture.
+    """
 
     def denied(self: Path, *args: object, **kwargs: object) -> None:
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(Path, "open", denied)
+
     assert "permission denied" in _load_error(saved)

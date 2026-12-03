@@ -49,14 +49,12 @@ def model() -> RegressionModel:
 
 
 def _load(path: Path) -> dict[str, object]:
-    onnx_model = onnx.load(path)
-
-    # Recuperar metadatos
-    metadata = {prop.key: json.loads(prop.value) for prop in onnx_model.metadata_props}
-    return metadata
+    """Every metadata entry of the saved file, decoded."""
+    return {prop.key: json.loads(prop.value) for prop in onnx.load(path).metadata_props}
 
 
 def _dataset_values() -> set[float]:
+    """Every number of the training and test subsets."""
     return {float(value) for frame in (TRAIN, TEST) for value in frame.to_numpy().ravel()}
 
 
@@ -75,7 +73,12 @@ def _dataset_values() -> set[float]:
     ],
 )
 def test_extension_is_added_when_missing(tmp_path: Path, chosen: str, model_name: str) -> None:
-    """The ONNX extension is added automatically when it is missing."""
+    """The ONNX extension is added when the chosen name does not end in it, in any case.
+
+    Case: a name with another dot is taken as having an extension, or ``.ONNX`` gets a second extension.
+    Affects: core.io.export_model.model_files
+    How: the names ``energía``, ``energía.onnx``, ``modelo.ONNX`` and ``modelo.v2``.
+    """
     files = model_files(tmp_path / chosen)
     assert files.model == tmp_path / model_name
 
@@ -86,7 +89,12 @@ def test_extension_is_added_when_missing(tmp_path: Path, chosen: str, model_name
 
 
 def test_metadata_contains_everything_needed_to_show_the_model(tmp_path: Path, model: RegressionModel) -> None:
-    """Coefficients, intercept, formula, columns, R² and MSE on both subsets, and the description are saved."""
+    """The saved metadata has the formula, columns, parameters, metrics on both subsets, description and row counts.
+
+    Case: a field the interface needs to show a loaded model is missing or holds the wrong value.
+    Affects: core.io.export_model.export_model, core.io.export_model.build_metadata
+    How: a model of two inputs trained on 6 rows and tested on 2, saved with a description; every metadata key is checked.
+    """
     files = export_model(model, tmp_path / "modelo", "Predice el consumo según la temperatura y la humedad.")
     metadata = _load(files.model)
 
@@ -108,22 +116,36 @@ def test_metadata_contains_everything_needed_to_show_the_model(tmp_path: Path, m
 
 
 def test_empty_description_is_saved(tmp_path: Path, model: RegressionModel) -> None:
-    """The description is optional."""
+    """A model saved without a description stores an empty one.
+
+    Case: the description key is left out, so loading the model reports it as incomplete.
+    Affects: core.io.export_model.export_model, core.io.export_model.build_metadata
+    How: the fixture model saved without passing a description.
+    """
     files = export_model(model, tmp_path / "modelo.onnx")
     assert _load(files.model)["description"] == ""
 
 
 def test_undefined_metric_is_saved_as_null(tmp_path: Path) -> None:
-    """R² over a single test row is not defined, and JSON stores it as null instead of a non-standard NaN."""
+    """An undefined R² is stored as JSON ``null`` instead of a non-standard ``NaN``.
+
+    Case: ``json.dumps`` writes ``NaN``, which strict JSON readers reject.
+    Affects: core.io.export_model.export_model, core.io.export_model.build_metadata
+    How: a simple model tested on a single row, whose test R² is NaN.
+    """
     model = create_model(TRAIN, TEST.head(1), ["temperatura"], "consumo")
     assert math.isnan(model.test_metrics.r2)
     files = export_model(model, tmp_path / "modelo.onnx")
-    assert "NaN" not in _load(files.model).values()
     assert _load(files.model)["metrics"]["test"]["r2"] is None
 
 
 def test_onnx_model_predicts_without_the_dataset(tmp_path: Path, model: RegressionModel) -> None:
-    """The saved ONNX model gives the same predictions as the trained model, using only the new rows."""
+    """The saved ONNX graph gives the same predictions as the trained model.
+
+    Case: the converted graph has the wrong coefficients or input order.
+    Affects: core.io.export_model.export_model
+    How: the saved file is run with onnxruntime on two new rows and compared with ``model.predict``.
+    """
     files = export_model(model, tmp_path / "modelo.onnx")
     session = onnxruntime.InferenceSession(files.model.read_bytes(), providers=["CPUExecutionProvider"])
     rows = DataFrame({"temperatura": [5.0, 40.0], "humedad": [30.0, 90.0]})
@@ -137,7 +159,12 @@ def test_onnx_model_predicts_without_the_dataset(tmp_path: Path, model: Regressi
 
 
 def test_metadata_does_not_contain_the_dataset(tmp_path: Path, model: RegressionModel) -> None:
-    """No value of the dataset, nor its training or test subsets, nor any chart is written to the metadata."""
+    """No dataset value, chart or extra file is saved with the model.
+
+    Case: the training rows or the chart are written to the metadata or next to the model, leaking the data.
+    Affects: core.io.export_model.export_model, core.io.export_model.build_metadata
+    How: every number of the metadata is compared with the dataset values, and the folder listing with the model file alone.
+    """
     files = export_model(model, tmp_path / "modelo.onnx")
     metadata = _load(files.model)
 
@@ -149,15 +176,18 @@ def test_metadata_does_not_contain_the_dataset(tmp_path: Path, model: Regression
         return [float(value)] if isinstance(value, int | float) and not isinstance(value, bool) else []
 
     assert not _dataset_values() & set(numbers(metadata))
-    assert set(metadata) == EXPECTED_KEYS
-
     for forbidden in ("dataset", "points", "chart", "plot", "image", "png"):
         assert forbidden not in metadata.keys()
     assert {path.name for path in tmp_path.iterdir()} == {"modelo.onnx"}
 
 
 def test_onnx_file_only_stores_the_parameters(tmp_path: Path, model: RegressionModel) -> None:
-    """The ONNX graph keeps only the coefficients and the intercept, not the rows used to train it."""
+    """The ONNX graph keeps only the coefficients and the intercept, not the rows used to train it.
+
+    Case: the converter embeds training data in the graph, leaking it in the model file.
+    Affects: core.io.export_model.export_model
+    How: every number stored in the graph tensors and attributes is compared with the model parameters and the dataset values.
+    """
     files = export_model(model, tmp_path / "modelo.onnx")
     graph = onnx.load_from_string(files.model.read_bytes()).graph
     tensors = [*graph.initializer, *(attribute.t for node in graph.node for attribute in node.attribute if attribute.HasField("t"))]
@@ -177,7 +207,12 @@ def test_onnx_file_only_stores_the_parameters(tmp_path: Path, model: RegressionM
 
 
 def test_folder_with_spaces_accents_and_enye(tmp_path: Path, model: RegressionModel) -> None:
-    """Paths with spaces, accents and ñ work."""
+    """Models are saved in folders and with names that have spaces, accents and ñ.
+
+    Case: a non-ASCII path fails to save, or the stored file name is encoded wrongly.
+    Affects: core.io.export_model.export_model, core.io.export_model.model_files
+    How: the model saved as ``Mis modelos de energía/Año 2026 – diseño/predicción del consumo``.
+    """
     folder = tmp_path / "Mis modelos de energía" / "Año 2026 – diseño"
     folder.mkdir(parents=True)
     files = export_model(model, folder / "predicción del consumo")
@@ -186,7 +221,12 @@ def test_folder_with_spaces_accents_and_enye(tmp_path: Path, model: RegressionMo
 
 
 def test_existing_files_are_replaced(tmp_path: Path, model: RegressionModel) -> None:
-    """Saving again over the same files replaces them; the GUI asks before doing so."""
+    """Saving over an existing file replaces it with the new model.
+
+    Case: the old file is kept, or saving fails because the file exists.
+    Affects: core.io.export_model.export_model
+    How: a file with the bytes ``old`` is overwritten with the fixture model and a new description.
+    """
     files = model_files(tmp_path / "modelo.onnx")
     files.model.write_bytes(b"old")
     export_model(model, files.model, "Nueva versión")
@@ -195,7 +235,12 @@ def test_existing_files_are_replaced(tmp_path: Path, model: RegressionModel) -> 
 
 
 def test_missing_folder_raises_a_clear_error(tmp_path: Path, model: RegressionModel) -> None:
-    """A folder that does not exist is reported and nothing is written."""
+    """Saving into a folder that does not exist raises ``ModelExportError`` and writes nothing.
+
+    Case: the folder is created silently, or a raw ``FileNotFoundError`` reaches the interface.
+    Affects: core.io.export_model.export_model
+    How: the fixture model saved to ``missing/modelo.onnx`` inside ``tmp_path``.
+    """
     with pytest.raises(ModelExportError, match="does not exist"):
         export_model(model, tmp_path / "missing" / "modelo.onnx")
     assert not any(tmp_path.iterdir())
@@ -204,7 +249,12 @@ def test_missing_folder_raises_a_clear_error(tmp_path: Path, model: RegressionMo
 def test_permission_error_keeps_existing_files_and_leaves_no_temporary_files(
     tmp_path: Path, model: RegressionModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A folder that cannot be written is reported clearly, and the previous files are untouched."""
+    """A permission error is reported clearly, the previous file is untouched and no temporary file is left behind.
+
+    Case: a failed save truncates the existing model or leaves a temporary file in the folder.
+    Affects: core.io.export_model.export_model
+    How: an existing file with the bytes ``old``; ``os.replace`` is simulated to raise ``PermissionError``.
+    """
     files = model_files(tmp_path / "modelo.onnx")
     files.model.write_bytes(b"old")
 
@@ -219,7 +269,12 @@ def test_permission_error_keeps_existing_files_and_leaves_no_temporary_files(
 
 
 def test_build_metadata_keeps_non_text_column_labels(model: RegressionModel) -> None:
-    """Column labels that JSON can represent, such as numbers, are kept as they are."""
+    """Column labels that JSON can represent, such as numbers, are kept as they are.
+
+    Case: numeric labels are converted to text, so the loaded model no longer finds its columns.
+    Affects: core.io.export_model.build_metadata
+    How: a model whose input columns are labelled 0 and 1; the metadata is serialized as strict JSON.
+    """
     numeric = create_model(TRAIN.set_axis([0, 1, "consumo"], axis=1), TEST.set_axis([0, 1, "consumo"], axis=1), [0, 1], "consumo")
     metadata = build_metadata(numeric)
     assert metadata["input_columns"] == [0, 1]

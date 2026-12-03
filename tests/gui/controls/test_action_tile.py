@@ -56,7 +56,12 @@ def _tile(description: str = "Start from a CSV, Excel or SQLite file to create a
 
 
 def test_title_and_wrapped_description_are_centered_in_the_card() -> None:
-    """The title comes first, and the description wraps at spaces into lines that each fit and are centered."""
+    """The title comes first, and the description wraps at spaces into centered lines that fit in the card.
+
+    Case: the description overflows the card, is cut inside a word, or is not centered.
+    Affects: gui.controls.action_tile.ActionTile.paint
+    How: the "Load dataset" tile painted at 340 x 260 on a host that measures 0.6 of the font size per character.
+    """
     tile = _tile()
     texts = _paint(tile).texts
     (title, *_), *lines = texts
@@ -70,14 +75,24 @@ def test_title_and_wrapped_description_are_centered_in_the_card() -> None:
 
 
 def test_a_long_description_is_cut_with_an_ellipsis_after_three_lines() -> None:
-    """Text that does not fit in three lines ends the last one with an ellipsis instead of overflowing the card."""
+    """A description that does not fit in three lines ends the third with an ellipsis.
+
+    Case: a long description keeps adding lines and overflows the card.
+    Affects: gui.controls.action_tile.ActionTile.paint
+    How: a description of 30 repeated words painted at 340 x 260.
+    """
     lines = [text for text, *_ in _paint(_tile(" ".join(["description"] * 30))).texts[1:]]
 
     assert len(lines) == 3 and lines[-1].endswith("…")
 
 
 def test_badge_and_text_colors_follow_the_theme_and_the_enabled_state() -> None:
-    """The badge uses the accent color and the description is muted; a disabled tile mutes all of it."""
+    """An enabled tile has an accent badge and a muted description; a disabled tile mutes all of it.
+
+    Case: a disabled tile still looks clickable, or the colors do not come from the theme.
+    Affects: gui.controls.action_tile.ActionTile.paint, gui.controls.action_tile.with_action_tile
+    How: the tile painted enabled and disabled with the ``modern_dark`` theme; badge fill and text colors are compared with its tokens.
+    """
     t = THEME.tokens
     tile = _tile()
 
@@ -96,7 +111,12 @@ def test_badge_and_text_colors_follow_the_theme_and_the_enabled_state() -> None:
 
 
 def test_hover_and_pressed_raise_the_card_with_an_accent_border() -> None:
-    """The card reacts to the pointer like a button, without changing the size of its text."""
+    """Hover and pressed states change the fill and border like a button, without changing the text size.
+
+    Case: the tile gives no pointer feedback, or the text jumps in size between states.
+    Affects: gui.controls.action_tile.with_action_tile
+    How: the resolved style of the tile in the normal, hover and pressed states.
+    """
     t = THEME.tokens
     tile = _tile()
     normal, hover, pressed = (resolve_style(tile, state=state) for state in ("normal", "hover", "pressed"))

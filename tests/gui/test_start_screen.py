@@ -65,7 +65,12 @@ def _showing_start(window: StartWindow) -> bool:
 
 
 def test_the_window_opens_on_the_start_screen(window: StartWindow) -> None:
-    """At startup the start dialog offers both choices, and the workflow is already behind it."""
+    """At startup the start dialog offers "Load model" and "Load dataset", both enabled, over the empty workflow.
+
+    Case: the window opens without the start dialog, with a choice disabled, or with a handler that is not connected.
+    Affects: gui.dataset_window.DatasetWindow.build, gui.start_screen
+    How: a freshly built window.
+    """
     screen = window.start_screen
 
     assert _showing_start(window)
@@ -77,7 +82,12 @@ def test_the_window_opens_on_the_start_screen(window: StartWindow) -> None:
 def test_load_dataset_opens_the_dataset_dialog_and_shows_the_workflow(
     window: StartWindow, example_csv: Path, monkeypatch: pytest.MonkeyPatch, errors: Mock
 ) -> None:
-    """The chosen file loads into the dataset step, and the start dialog closes."""
+    """Choosing a dataset from the start dialog loads it into the dataset step and closes the start dialog.
+
+    Case: the file dialog offers the wrong extensions, or the start dialog stays open over the loaded data.
+    Affects: gui.dataset_window.DatasetWindow.start_screen_on_load_dataset, gui.dataset_window.DatasetWindow.show_dataset
+    How: a click on "Load dataset" with the file dialog simulated to return the example CSV.
+    """
     chooser = AsyncMock(return_value=example_csv)
     monkeypatch.setattr(DatasetWindow, "choose_path", chooser)
 
@@ -98,7 +108,12 @@ def test_load_dataset_opens_the_dataset_dialog_and_shows_the_workflow(
 def test_cancelled_or_failed_dataset_keeps_the_start_screen_and_allows_another_try(
     window: StartWindow, example_csv: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, errors: Mock, outcome: str
 ) -> None:
-    """Closing the dialog changes nothing silently, a failure is reported, and a later valid file still loads."""
+    """Cancelling changes nothing, a failure is reported, and a later valid file still loads from the start dialog.
+
+    Case: a cancelled or failed load closes the start dialog with no data, or leaves its choices disabled.
+    Affects: gui.dataset_window.DatasetWindow.start_screen_on_load_dataset, gui.dataset_window.DatasetWindow.show_dataset
+    How: a first attempt that is cancelled, fails in the dialog, or picks a missing or damaged file; then the example CSV.
+    """
     damaged = tmp_path / "damaged.csv"
     damaged.write_bytes(b"\x89PNG\r\n\x1a\n\x00\xff\xfe" * 20)
     first = {
@@ -129,7 +144,12 @@ def test_cancelled_or_failed_dataset_keeps_the_start_screen_and_allows_another_t
 def test_load_model_opens_the_model_dialog_and_cancelling_keeps_the_start_screen(
     window: StartWindow, monkeypatch: pytest.MonkeyPatch, errors: Mock
 ) -> None:
-    """The dialog only offers saved models, and closing it without choosing one is not an error."""
+    """ "Load model" opens a dialog limited to ONNX files, and cancelling it keeps the start dialog without errors.
+
+    Case: the model dialog offers dataset extensions, or cancelling closes the start dialog or shows an error.
+    Affects: gui.dataset_window.DatasetWindow.start_screen_on_load_model
+    How: a click on "Load model" with the file dialog simulated to return nothing.
+    """
     chooser = AsyncMock(return_value=None)
     monkeypatch.setattr(DatasetWindow, "choose_path", chooser)
 
@@ -143,7 +163,12 @@ def test_load_model_opens_the_model_dialog_and_cancelling_keeps_the_start_screen
 def test_both_choices_are_disabled_while_a_dataset_loads(
     window: StartWindow, example_csv: Path, monkeypatch: pytest.MonkeyPatch, errors: Mock
 ) -> None:
-    """The loading message appears below the choices, and neither choice reacts until the dataset has loaded."""
+    """While a dataset loads, a loading message is shown and neither choice reacts.
+
+    Case: a second click starts another load or opens the model dialog while the first one is running.
+    Affects: gui.dataset_window.DatasetWindow.start_screen_on_load_dataset, gui.dataset_window.DatasetWindow.start_screen_on_load_model
+    How: the read is held by an event while both choices are triggered again; then it is released.
+    """
     started, release = Event(), Event()
     frame = DataFrame({"score": [1.5]})
 
