@@ -419,14 +419,14 @@ def test_edited_description_is_saved_again_to_the_same_file_keeping_the_rest(
 def test_loading_a_dataset_shows_the_data_sections_again_after_confirming_unsaved_changes(
     window: ModelWindow, model_file: Path, dataset_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """A loaded model with an edited description is only discarded for a dataset after the user confirms.
+    """The discard question precedes the dataset picker; the edited model stays until a dataset loads.
 
-    Case: the edited description is lost without asking, or refusing still loads the dataset.
+    Case: the dataset picker opens before confirmation, or cancelling it loses the edited description.
     Affects: gui.dataset_window.DatasetWindow.dataset_step_on_browse, gui.dataset_window.DatasetWindow._may_discard_model
-    How: a loaded model with an edited description; the user refuses and then accepts loading a CSV.
+    How: edit a loaded model, keep it, cancel the picker after confirming, then confirm again and choose a CSV.
     """
     _, _, confirm = dialogs
-    chooser = _choose(monkeypatch, model_file, dataset_file, dataset_file)
+    chooser = _choose(monkeypatch, model_file, None, dataset_file)
 
     async def exercise() -> None:
         await _load_from_start(window)
@@ -435,13 +435,19 @@ def test_loading_a_dataset_shows_the_data_sections_again_after_confirming_unsave
 
         confirm.return_value = False
         await _open_dataset_step(window)
-        assert "description of the current model" in confirm.call_args.args[0]
-        assert chooser.await_count == 2 and window.dataset is None
+        assert chooser.await_count == 1, "Keep model must not open the dataset picker."
+        confirm.assert_awaited_once()
+        assert "description of the current model" in confirm.await_args.args[0]
         assert _showing_loaded_model(window) and window.model is loaded
         assert window.model_step.description.text == "Cambiada"
 
         confirm.return_value = True
         await window.click(window.dataset_step.open_dataset)
+        assert confirm.await_count == 2 and chooser.await_count == 2
+        assert window.model is loaded and window.model_step.has_unsaved_changes and window.model_step.description.text == "Cambiada"
+
+        await window.click(window.dataset_step.open_dataset)
+        assert confirm.await_count == 3 and chooser.await_count == 3
         assert window.dataset is not None and window.model is None
         assert window.wizard.visible and window.preview.visible and not window.no_data_panel.visible
         assert window.wizard.selected_step is window.dataset_step and window.wizard.linear
@@ -476,15 +482,15 @@ def test_replacing_a_model_without_unsaved_changes_asks_nothing(
 def test_loading_a_model_over_an_unsaved_created_model_asks_first(
     window: ModelWindow, model_file: Path, dataset_file: Path, monkeypatch: pytest.MonkeyPatch, dialogs: tuple[Mock, Mock, AsyncMock]
 ) -> None:
-    """An unsaved created model and its dataset are only discarded for a loaded model after the user confirms.
+    """The discard question precedes the model picker; the created model stays until its replacement loads.
 
-    Case: the created model is lost without asking, or leftovers of its dataset remain after loading the model.
+    Case: the model picker opens before confirmation, or cancelling it discards the current model or its chart.
     Affects: gui.dataset_window.DatasetWindow.model_step_on_load_model, gui.dataset_window.DatasetWindow._may_discard_model,
         gui.dataset_window.DatasetWindow._discard_dataset
-    How: a model created from a CSV; the user refuses and then accepts loading a saved model.
+    How: create a model, keep it, cancel the picker after confirming, then confirm again and choose a saved model.
     """
     _, _, confirm = dialogs
-    _choose(monkeypatch, dataset_file, model_file, model_file)
+    chooser = _choose(monkeypatch, dataset_file, None, model_file)
 
     async def exercise() -> None:
         await window.click(window.start_screen.dataset_tile)
@@ -501,11 +507,18 @@ def test_loading_a_model_over_an_unsaved_created_model_asks_first(
 
         confirm.return_value = False
         await window.click(window.load_model_button)
-        assert "has not been saved" in confirm.call_args.args[0]
+        assert chooser.await_count == 1, "Keep model must not open the model picker."
+        confirm.assert_awaited_once()
+        assert "has not been saved" in confirm.await_args.args[0]
         assert window.model is created and window.dataset is not None and window.fit_panel.visible
 
         confirm.return_value = True
         await window.click(window.load_model_button)
+        assert confirm.await_count == 2 and chooser.await_count == 2
+        assert window.model is created and window.model_step.has_unsaved_changes and window.fit_panel.visible
+
+        await window.click(window.load_model_button)
+        assert confirm.await_count == 3 and chooser.await_count == 3
         assert _showing_loaded_model(window) and window.model is not created
         assert window.selection is None and window.train_data is None and window.preprocessed_data is None
         assert not window.dataset_grid.rows and window.dataset_step.path_text.text == ""

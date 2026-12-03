@@ -476,34 +476,20 @@ class DatasetWindow(App):
 
     async def start_screen_on_load_model(self, event: UiEvent) -> None:
         """Choose a saved model to start with; the start screen stays when the dialog is cancelled or the load fails."""
-        await self._browse_model()
+        await self.show_saved_model()
 
     async def model_step_on_load_model(self, event: UiEvent) -> None:
         """Choose a saved model to replace the current dataset or model."""
-        await self._browse_model()
+        await self.show_saved_model()
 
-    async def _browse_model(self) -> None:
-        """Open the model dialog and load the chosen file; cancelling or a dialog error changes nothing."""
-        if self._busy_message:
-            return
-        try:
-            chosen = await self.choose_path(title="Open model", extensions=(MODEL_EXTENSION,))
-        except (CapabilityError, OSError, ValueError) as error:
-            self.error_dialog.show_error(str(error), title=LOAD_ERROR_TITLE)
-            return
-        except LifecycleError:
-            return
-        if chosen is not None:
-            await self.show_saved_model(chosen)
-
-    async def show_saved_model(self, path: str | Path) -> None:
+    async def show_saved_model(self, path: str | Path | None = None) -> None:
         """Load a saved model off the UI thread and open it in the model step; keep the previous state if it fails.
 
-        Any dataset is discarded, because the model replaces everything that was prepared from it. A current model with
-        unsaved changes is only replaced after the user confirms it. Overlapping requests are ignored, and cancelling
-        the wait discards the worker's eventual result.
+        Ask before replacing unsaved work. If no path is supplied, open the picker after confirmation.
+        Only a successful load replaces the current dataset or model.
         """
-        if self._busy_message or not await self._may_discard_model():
+        path = await self._replacement_path(path, title="Open model", extensions=(MODEL_EXTENSION,), error_title=LOAD_ERROR_TITLE)
+        if path is None:
             return
         try:
             async with self._busy("Loading model…"):
@@ -518,6 +504,22 @@ class DatasetWindow(App):
         # Setting the index skips the linear checks, which would still require the steps that prepare data.
         self.wizard.selected_index = self.wizard.steps.index(self.model_step)
         self._refresh()
+
+    async def _replacement_path(
+        self, path: str | Path | None, *, title: str, extensions: tuple[str, ...], error_title: str
+    ) -> str | Path | None:
+        """Confirm before opening a picker or using a supplied path; neither confirmation nor selection discards anything."""
+        if self._busy_message or not await self._may_discard_model():
+            return None
+        if path is None:
+            try:
+                path = await self.choose_path(title=title, extensions=extensions)
+            except (CapabilityError, OSError, ValueError) as error:
+                self.error_dialog.show_error(str(error), title=error_title)
+                return None
+            except LifecycleError:
+                return None
+        return None if self._busy_message else path
 
     async def _may_discard_model(self) -> bool:
         """Ask before discarding a model with unsaved changes; return whether the current model may be discarded."""
@@ -542,34 +544,20 @@ class DatasetWindow(App):
 
     async def start_screen_on_load_dataset(self, event: UiEvent) -> None:
         """Choose a dataset to create a new model; the start screen stays when the dialog is cancelled or the load fails."""
-        await self._browse_dataset()
+        await self.show_dataset()
 
     async def dataset_step_on_browse(self, event: UiEvent) -> None:
         """Choose a file, preserving the workflow when the dialog is cancelled or fails."""
-        await self._browse_dataset()
+        await self.show_dataset()
 
-    async def _browse_dataset(self) -> None:
-        """Open the dataset dialog and load the chosen file; cancelling or a dialog error changes nothing."""
-        if self._busy_message:
-            return
-        try:
-            chosen = await self.choose_path(title="Open dataset", extensions=SUPPORTED_EXTENSIONS)
-        except (CapabilityError, OSError, ValueError) as error:
-            self.error_dialog.show_error(str(error), title=OPEN_ERROR_TITLE)
-            return
-        except LifecycleError:
-            return
-        if chosen is not None:
-            await self.show_dataset(chosen)
-
-    async def show_dataset(self, path: str | Path) -> None:
+    async def show_dataset(self, path: str | Path | None = None) -> None:
         """Read and convert off the UI thread; retain the previous workflow, model or start screen if either stage fails.
 
-        A successful load shows the workflow and discards a loaded model. A current model with unsaved changes is only
-        replaced after the user confirms it. Overlapping requests are ignored. Cancelling the wait discards the
-        worker's eventual result.
+        Ask before replacing unsaved work. If no path is supplied, open the picker after confirmation.
+        Only a successful load replaces the current dataset or model.
         """
-        if self._busy_message or not await self._may_discard_model():
+        path = await self._replacement_path(path, title="Open dataset", extensions=SUPPORTED_EXTENSIONS, error_title=OPEN_ERROR_TITLE)
+        if path is None:
             return
         async with self._busy("Loading dataset…"):
             try:

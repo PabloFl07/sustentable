@@ -173,7 +173,7 @@ def test_cp59_error_messages_are_pop_ups_without_technical_details(app, tmp_path
     """An invalid dataset shows its error in the same pop-up, titled and with an "OK" button, with no technical details.
 
     Case: an error is shown in a different place, or leaks a traceback, an exception class or a library path.
-    Affects: CP-59; gui.dataset_window.DatasetWindow (_browse_dataset, show_dataset), gui.controls.error_dialog
+    Affects: CP-59; gui.dataset_window.DatasetWindow.show_dataset, gui.controls.error_dialog
     How: for each invalid file of CP-06 to CP-10, created in a temporary folder: close the start dialog, click
     "Browse", choose the file and read the message. The start dialog is closed first because an error cannot open over
     it (see the next test). The other messages of CP-59 belong to cases this file does not run.

@@ -552,7 +552,7 @@ def test_cancelled_load_restores_controls_and_cannot_commit_late_results(
     class _ObservedWindow(DatasetWindow):
         """Signal completion on the UI owner, after the real loader has cleaned up."""
 
-        async def show_dataset(self, path: str | Path) -> None:
+        async def show_dataset(self, path: str | Path | None = None) -> None:
             """Delegate loading and expose when the cancelled UI invocation actually finishes."""
             try:
                 await super().show_dataset(path)
