@@ -34,5 +34,8 @@ jobs:
       - name: Check lint
         run: uv run ruff check .
 
+      - name: Install Chromium for system tests
+        run: uv run playwright install --with-deps --only-shell chromium
+
       - name: Run tests
         run: uv run pytest
